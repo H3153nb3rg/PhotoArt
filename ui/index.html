@@ -59,16 +59,33 @@
       <aside class="panel settings">
         <h2>Einstellungen</h2>
         <label class="field">
-          <span>Stilstärke <output id="out-strength">80 %</output></span>
-          <input id="strength" type="range" min="0" max="100" value="80" />
+          <span>Stilstärke <output id="out-strength">100 %</output></span>
+          <input id="strength" type="range" min="0" max="100" value="100" />
         </label>
         <label class="field">
           <span>Farbtreue <output id="out-color">0 %</output></span>
           <input id="color" type="range" min="0" max="100" value="0" />
           <small class="hint">Übernimmt die Farben des Originals, z. B. für Buntstift.</small>
         </label>
-        <h3>Mischung</h3>
+        <h3>Stile und Regler</h3>
         <div id="mix-list" class="mix-list"><p class="hint">Noch kein Stil gewählt.</p></div>
+        <h3>Malgrund</h3>
+        <label class="field">
+          <span>Untergrund</span>
+          <select id="substrate"></select>
+        </label>
+        <label class="field">
+          <span>Papierton</span>
+          <div class="tone-row">
+            <select id="tone"></select>
+            <input id="tone-custom" type="color" value="#f5f0e3" title="Eigener Farbton" class="hidden" />
+          </div>
+        </label>
+        <label class="field">
+          <span>Relief <output id="out-relief">60 %</output></span>
+          <input id="relief" type="range" min="0" max="100" value="60" />
+          <small class="hint">Sichtbarkeit der Papier- oder Leinwandstruktur im Streiflicht.</small>
+        </label>
         <h3>Bild</h3>
         <dl id="info" class="info"></dl>
       </aside>

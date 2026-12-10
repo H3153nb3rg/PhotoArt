@@ -10,9 +10,12 @@ const MAX_LAYERS = 3;
 const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "tif", "tiff", "webp"];
 
 const state = {
-  styles: [], // { key, label, group }
-  layers: [], // { style, weight (0–100) }
-  strength: 80,
+  styles: [], // Stilkatalog: { key, label, group, description, params, substrate, tone }
+  substrates: [], // { key, label }
+  tones: [], // { name, rgb }
+  layers: [], // { style, weight (0–100), params: { key: wert }, open }
+  substrate: { kind: "", tone: "", custom: "#f5f0e3", relief: 60 },
+  strength: 100,
   color: 0,
   image: null, // Antwort von open_image
   mode: "slider",
@@ -44,15 +47,33 @@ function replaceUrl(slot, url) {
   state.urls[slot] = url;
 }
 
+function styleDef(key) {
+  return state.styles.find((s) => s.key === key);
+}
+
 function styleLabel(key) {
-  return state.styles.find((s) => s.key === key)?.label ?? key;
+  return styleDef(key)?.label ?? key;
+}
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => v / 255);
+}
+
+function substrateSettings() {
+  const sub = state.substrate;
+  let tone = null;
+  if (sub.tone === "custom") tone = hexToRgb(sub.custom);
+  else if (sub.tone !== "") tone = state.tones[Number(sub.tone)].rgb;
+  return { kind: sub.kind || null, tone, relief: sub.relief / 100 };
 }
 
 function settings() {
   return {
-    layers: state.layers.map((l) => ({ style: l.style, weight: l.weight / 100 })),
+    layers: state.layers.map((l) => ({ style: l.style, weight: l.weight / 100, params: { ...l.params } })),
     strength: state.strength / 100,
     colorFidelity: state.color / 100,
+    substrate: substrateSettings(),
   };
 }
 
@@ -82,14 +103,20 @@ function renderStyleList() {
       const card = document.createElement("button");
       card.className = "style-card" + (idx >= 0 ? " active" : "");
       card.disabled = !state.image || (idx < 0 && state.layers.length >= MAX_LAYERS);
-      card.title = idx >= 0 ? "Klicken zum Entfernen" : "Klicken zum Hinzufügen";
+      card.title = `${s.description}\n${idx >= 0 ? "Klicken zum Entfernen" : "Klicken zum Hinzufügen"}`;
       const thumb = document.createElement("div");
       thumb.className = "thumb";
       if (state.thumbs[s.key]) thumb.style.backgroundImage = `url(${state.thumbs[s.key]})`;
+      const text = document.createElement("span");
+      text.className = "text";
       const name = document.createElement("span");
       name.className = "name";
       name.textContent = s.label;
-      card.append(thumb, name);
+      const desc = document.createElement("span");
+      desc.className = "desc";
+      desc.textContent = s.description;
+      text.append(name, desc);
+      card.append(thumb, text);
       if (idx >= 0) {
         const order = document.createElement("span");
         order.className = "order";
@@ -105,10 +132,66 @@ function renderStyleList() {
 function toggleStyle(key) {
   const idx = state.layers.findIndex((l) => l.style === key);
   if (idx >= 0) state.layers.splice(idx, 1);
-  else if (state.layers.length < MAX_LAYERS) state.layers.push({ style: key, weight: 100 });
+  else if (state.layers.length < MAX_LAYERS) state.layers.push(newLayer(key));
   renderStyleList();
   renderMixList();
+  renderSubstrateControls();
   requestRender();
+}
+
+function newLayer(key) {
+  return { style: key, weight: 100, params: {}, open: state.layers.length === 0 };
+}
+
+function updateShares(box) {
+  const t = state.layers.reduce((a, l) => a + l.weight, 0) || 1;
+  box.querySelectorAll(".pct").forEach((el, j) => {
+    el.textContent = state.layers.length > 1 ? `${Math.round((state.layers[j].weight / t) * 100)} % Anteil` : "";
+  });
+}
+
+function paramControl(layer, spec) {
+  const wrap = document.createElement("label");
+  wrap.className = "param";
+  wrap.title = spec.hint;
+  const head = document.createElement("span");
+  const name = document.createElement("span");
+  name.textContent = spec.label;
+  head.appendChild(name);
+  wrap.appendChild(head);
+  const value = layer.params[spec.key] ?? spec.default;
+  if (spec.kind === "choice") {
+    const select = document.createElement("select");
+    spec.options.forEach((o, i) => {
+      const opt = document.createElement("option");
+      opt.value = String(i);
+      opt.textContent = o;
+      select.appendChild(opt);
+    });
+    select.value = String(value);
+    select.addEventListener("change", () => {
+      layer.params[spec.key] = Number(select.value);
+      requestRender();
+    });
+    wrap.appendChild(select);
+  } else {
+    const out = document.createElement("output");
+    out.textContent = String(value);
+    head.appendChild(out);
+    const input = document.createElement("input");
+    input.type = "range";
+    input.min = String(spec.min);
+    input.max = String(spec.max);
+    input.step = String(spec.step);
+    input.value = String(value);
+    input.addEventListener("input", () => {
+      layer.params[spec.key] = Number(input.value);
+      out.textContent = input.value;
+      requestRender();
+    });
+    wrap.appendChild(input);
+  }
+  return wrap;
 }
 
 function renderMixList() {
@@ -118,8 +201,8 @@ function renderMixList() {
     box.innerHTML = '<p class="hint">Noch kein Stil gewählt.</p>';
     return;
   }
-  const total = state.layers.reduce((a, l) => a + l.weight, 0) || 1;
   state.layers.forEach((layer, i) => {
+    const def = styleDef(layer.style);
     const row = document.createElement("div");
     row.className = "mix-row";
     const head = document.createElement("div");
@@ -128,30 +211,112 @@ function renderMixList() {
     label.textContent = `${i + 1}. ${styleLabel(layer.style)}`;
     const pct = document.createElement("span");
     pct.className = "pct";
-    pct.textContent = `${Math.round((layer.weight / total) * 100)} % Anteil`;
     const remove = document.createElement("button");
     remove.className = "remove";
     remove.title = "Entfernen";
     remove.textContent = "×";
     remove.addEventListener("click", () => toggleStyle(layer.style));
     head.append(label, pct, remove);
-    const slider = document.createElement("input");
-    slider.type = "range";
-    slider.min = "0";
-    slider.max = "100";
-    slider.value = String(layer.weight);
-    slider.disabled = state.layers.length < 2;
-    slider.title = "Gewicht in der Mischung";
-    slider.addEventListener("input", () => {
-      layer.weight = Number(slider.value);
-      const t = state.layers.reduce((a, l) => a + l.weight, 0) || 1;
-      box.querySelectorAll(".pct").forEach((el, j) => {
-        el.textContent = `${Math.round((state.layers[j].weight / t) * 100)} % Anteil`;
+    row.appendChild(head);
+    if (state.layers.length > 1) {
+      const wl = document.createElement("div");
+      wl.className = "weight-label";
+      wl.textContent = "Gewicht in der Mischung";
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.min = "0";
+      slider.max = "100";
+      slider.value = String(layer.weight);
+      slider.addEventListener("input", () => {
+        layer.weight = Number(slider.value);
+        updateShares(box);
+        requestRender();
       });
-      requestRender();
-    });
-    row.append(head, slider);
+      row.append(wl, slider);
+    }
+    if (def?.params?.length) {
+      const details = document.createElement("details");
+      details.open = !!layer.open;
+      details.addEventListener("toggle", () => (layer.open = details.open));
+      const summary = document.createElement("summary");
+      summary.textContent = `Regler (${def.params.length})`;
+      details.appendChild(summary);
+      for (const spec of def.params) details.appendChild(paramControl(layer, spec));
+      const reset = document.createElement("button");
+      reset.className = "reset";
+      reset.textContent = "Auf Standard zurücksetzen";
+      reset.addEventListener("click", () => {
+        layer.params = {};
+        layer.open = true;
+        renderMixList();
+        requestRender();
+      });
+      details.appendChild(reset);
+      row.appendChild(details);
+    }
     box.appendChild(row);
+  });
+  updateShares(box);
+}
+
+// ---------- Malgrund ----------
+
+function renderSubstrateControls() {
+  const first = styleDef(state.layers[0]?.style);
+  const sel = $("substrate");
+  const autoKind = state.substrates.find((x) => x.key === first?.substrate)?.label;
+  sel.innerHTML = "";
+  const auto = document.createElement("option");
+  auto.value = "";
+  auto.textContent = autoKind ? `Passend zum Stil (${autoKind})` : "Passend zum Stil";
+  sel.appendChild(auto);
+  for (const k of state.substrates) {
+    const o = document.createElement("option");
+    o.value = k.key;
+    o.textContent = k.label;
+    sel.appendChild(o);
+  }
+  sel.value = state.substrate.kind;
+
+  const tone = $("tone");
+  const autoTone = first ? state.tones[first.tone]?.name : null;
+  tone.innerHTML = "";
+  const ta = document.createElement("option");
+  ta.value = "";
+  ta.textContent = autoTone ? `Passend zum Stil (${autoTone})` : "Passend zum Stil";
+  tone.appendChild(ta);
+  state.tones.forEach((t, i) => {
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = t.name;
+    tone.appendChild(o);
+  });
+  const custom = document.createElement("option");
+  custom.value = "custom";
+  custom.textContent = "Eigener Farbton …";
+  tone.appendChild(custom);
+  tone.value = state.substrate.tone;
+  $("tone-custom").classList.toggle("hidden", state.substrate.tone !== "custom");
+}
+
+function initSubstrateControls() {
+  $("substrate").addEventListener("change", (e) => {
+    state.substrate.kind = e.target.value;
+    requestRender();
+  });
+  $("tone").addEventListener("change", (e) => {
+    state.substrate.tone = e.target.value;
+    $("tone-custom").classList.toggle("hidden", e.target.value !== "custom");
+    requestRender();
+  });
+  $("tone-custom").addEventListener("input", (e) => {
+    state.substrate.custom = e.target.value;
+    requestRender();
+  });
+  $("relief").addEventListener("input", (e) => {
+    state.substrate.relief = Number(e.target.value);
+    $("out-relief").textContent = `${e.target.value} %`;
+    requestRender();
   });
 }
 
@@ -198,9 +363,10 @@ async function openPath(path) {
     $("compare").classList.remove("hidden");
     $("btn-export-png").disabled = false;
     $("btn-export-tiff").disabled = false;
-    if (state.layers.length === 0) state.layers.push({ style: "watercolor", weight: 100 });
+    if (state.layers.length === 0) state.layers.push(newLayer("watercolor"));
     renderStyleList();
     renderMixList();
+    renderSubstrateControls();
     renderInfo();
     layoutCompare();
     setStatus(`${info.name} geöffnet (${info.millis} ms)`);
@@ -403,10 +569,15 @@ async function init() {
   $("btn-export-tiff").addEventListener("click", () => exportImage("tiff"));
   bindSlider("strength", "out-strength", "strength");
   bindSlider("color", "out-color", "color");
+  initSubstrateControls();
   initCompare();
   try {
-    state.styles = await invoke("list_styles");
+    const catalog = await invoke("catalog");
+    state.styles = catalog.styles;
+    state.substrates = catalog.substrates;
+    state.tones = catalog.tones;
     renderStyleList();
+    renderSubstrateControls();
     await initDragDrop();
     const file = await invoke("startup_file");
     if (file) await openPath(file);

@@ -40,7 +40,7 @@ h3 { font-size: 13px; margin: 20px 0 8px; color: var(--muted); text-transform: u
 .btn:disabled { opacity: .45; cursor: default; }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-.layout { display: grid; grid-template-columns: 250px 1fr 280px; height: calc(100% - 52px); }
+.layout { display: grid; grid-template-columns: 250px 1fr 310px; height: calc(100% - 52px); }
 .panel { background: var(--panel); padding: 14px; overflow-y: auto; }
 .styles { border-right: 1px solid var(--line); }
 .settings { border-left: 1px solid var(--line); }
@@ -105,3 +105,16 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .info { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; font-size: 12px; margin: 0; }
 .info dt { color: var(--muted); }
 .info dd { margin: 0; overflow-wrap: anywhere; }
+
+select { width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; }
+.tone-row { display: flex; gap: 8px; align-items: center; }
+.tone-row input[type=color] { width: 40px; height: 32px; border: 1px solid var(--line); border-radius: 6px; background: none; padding: 2px; flex: none; }
+.mix-row details { margin-top: 6px; }
+.mix-row summary { cursor: pointer; color: var(--muted); font-size: 12px; user-select: none; }
+.mix-row .param { margin: 8px 0 4px; }
+.mix-row .param > span { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 3px; }
+.mix-row .param output { color: var(--muted); font-variant-numeric: tabular-nums; }
+.mix-row .weight-label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.mix-row .reset { background: none; border: 0; color: var(--accent-2); cursor: pointer; font-size: 12px; padding: 4px 0 0; }
+.style-card .desc { display: block; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+.style-card .text { min-width: 0; }

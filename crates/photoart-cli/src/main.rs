@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Kommandozeile: wendet eine Stilmischung auf ein oder mehrere Fotos an.
 
+use photoart_core::params::ParamKind;
 use photoart_core::{
-    load_image, render, save_image, ExportFormat, RenderSettings, StyleId, StyleLayer,
+    find_style, load_image, render, save_image, ExportFormat, RenderSettings, StyleLayer,
+    SubstrateKind, SubstrateSettings, STYLES, TONES,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -16,11 +18,15 @@ Aufruf:
 
 Optionen:
   -s, --style STIL[:GEWICHT]  Stil hinzufügen, bis zu 3 (z. B. -s aquarell:60 -s tusche:40)
+  -p, --param NAME=WERT       Parameter für den zuletzt genannten Stil (z. B. -p impasto=80)
+  -u, --paper GRUND           Malgrund (siehe --list), Standard: passend zum Stil
+      --tone TON              Papierton: Name aus --list oder #rrggbb
+  -r, --relief PROZENT        Reliefstärke des Malgrunds (Standard 60)
   -t, --strength PROZENT      Stilstärke 0–100 (Standard 100)
   -c, --color PROZENT         Farbtreue zum Original 0–100 (Standard 0)
   -f, --format png|png16|tiff Ausgabeformat (Standard png)
   -o, --out ORDNER            Zielordner (Standard: neben dem Original)
-  -l, --list                  Verfügbare Stile anzeigen
+  -l, --list                  Stile, Parameter, Malgründe und Papiertöne anzeigen
   -h, --help                  Diese Hilfe
 
 Mehrere Bilder werden nacheinander verarbeitet (Stapelverarbeitung).
@@ -45,7 +51,8 @@ fn parse_percent(v: &str, what: &str) -> Result<f32, String> {
 }
 
 fn parse_args() -> Result<Option<Args>, String> {
-    let mut layers = Vec::new();
+    let mut layers: Vec<StyleLayer> = Vec::new();
+    let mut substrate = SubstrateSettings::default();
     let mut strength = 1.0;
     let mut color = 0.0;
     let mut format = ExportFormat::Png8;
@@ -60,9 +67,7 @@ fn parse_args() -> Result<Option<Args>, String> {
                 return Ok(None);
             }
             "-l" | "--list" => {
-                for s in StyleId::ALL {
-                    println!("{:<12} {:<10} ({})", s.key(), s.label(), s.group());
-                }
+                print_list();
                 return Ok(None);
             }
             "-s" | "--style" => {
@@ -71,10 +76,25 @@ fn parse_args() -> Result<Option<Args>, String> {
                     Some((n, w)) => (n, parse_percent(w, "Gewicht")?),
                     None => (v.as_str(), 1.0),
                 };
-                let style = StyleId::from_key(name)
-                    .ok_or(format!("Unbekannter Stil '{name}' (siehe --list)"))?;
-                layers.push(StyleLayer { style, weight });
+                let def =
+                    find_style(name).ok_or(format!("Unbekannter Stil '{name}' (siehe --list)"))?;
+                layers.push(StyleLayer::new(def.key, weight));
             }
+            "-p" | "--param" => {
+                let v = value(&a)?;
+                let layer = layers
+                    .last_mut()
+                    .ok_or("-p braucht vorher einen Stil (-s)")?;
+                set_param(layer, &v)?;
+            }
+            "-u" | "--paper" => {
+                let v = value(&a)?;
+                let kind = SubstrateKind::from_key(&v)
+                    .ok_or(format!("Unbekannter Malgrund '{v}' (siehe --list)"))?;
+                substrate.kind = Some(kind);
+            }
+            "--tone" => substrate.tone = Some(parse_tone(&value(&a)?)?),
+            "-r" | "--relief" => substrate.relief = parse_percent(&value(&a)?, "Relief")?,
             "-t" | "--strength" => strength = parse_percent(&value(&a)?, "Stärke")?,
             "-c" | "--color" => color = parse_percent(&value(&a)?, "Farbtreue")?,
             "-f" | "--format" => {
@@ -105,6 +125,7 @@ fn parse_args() -> Result<Option<Args>, String> {
         layers,
         strength,
         color_fidelity: color,
+        substrate,
     };
     Ok(Some(Args {
         settings,
@@ -124,7 +145,7 @@ fn target_path(
     let styles: Vec<&str> = settings
         .active_layers()
         .iter()
-        .map(|l| l.style.key())
+        .map(|(d, _)| d.key)
         .collect();
     let ext = if format == ExportFormat::Tiff16 {
         "tiff"
@@ -137,6 +158,80 @@ fn target_path(
         .or_else(|| input.parent().map(Path::to_path_buf))
         .unwrap_or_default();
     dir.join(name)
+}
+
+fn set_param(layer: &mut StyleLayer, v: &str) -> Result<(), String> {
+    let def = find_style(&layer.style).expect("Stil geprüft");
+    let (key, val) = v
+        .split_once('=')
+        .ok_or(format!("'{v}': Format NAME=WERT erwartet"))?;
+    let spec = def
+        .params
+        .iter()
+        .find(|p| p.key.eq_ignore_ascii_case(key) || p.label.eq_ignore_ascii_case(key))
+        .ok_or(format!(
+            "{} hat keinen Parameter '{key}' (siehe --list)",
+            def.label
+        ))?;
+    let num = match spec.kind {
+        ParamKind::Choice { options } => options
+            .iter()
+            .position(|o| o.eq_ignore_ascii_case(val))
+            .map(|i| i as f32)
+            .or_else(|| val.parse().ok())
+            .ok_or(format!("{key}: '{val}' ist keine Option"))?,
+        ParamKind::Range { .. } => val
+            .parse()
+            .map_err(|_| format!("{key}: '{val}' ist keine Zahl"))?,
+    };
+    layer.params.insert(spec.key.to_string(), spec.clamp(num));
+    Ok(())
+}
+
+fn parse_tone(v: &str) -> Result<[f32; 3], String> {
+    if let Some(hex) = v.strip_prefix('#') {
+        if hex.len() == 6 {
+            if let Ok(n) = u32::from_str_radix(hex, 16) {
+                return Ok([(n >> 16) & 255, (n >> 8) & 255, n & 255].map(|c| c as f32 / 255.0));
+            }
+        }
+        return Err(format!("Papierton '{v}': #rrggbb erwartet"));
+    }
+    TONES
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(v))
+        .map(|(_, c)| *c)
+        .ok_or(format!("Unbekannter Papierton '{v}' (siehe --list)"))
+}
+
+fn print_list() {
+    let mut group = "";
+    for def in STYLES.iter() {
+        if def.group != group {
+            group = def.group;
+            println!("\n{group}");
+        }
+        println!("  {:<18} {:<20} {}", def.key, def.label, def.description);
+        for p in def.params {
+            let range = match p.kind {
+                ParamKind::Range { min, max, .. } => format!("{min}–{max}, Standard {}", p.default),
+                ParamKind::Choice { options } => {
+                    format!(
+                        "{} (Standard {})",
+                        options.join(" | "),
+                        options[p.default as usize]
+                    )
+                }
+            };
+            println!("      -p {:<12} {:<24} {range}", p.key, p.label);
+        }
+    }
+    println!("\nMalgründe (--paper)");
+    for k in SubstrateKind::ALL {
+        println!("  {:<18} {}", k.key(), k.label());
+    }
+    let tones: Vec<&str> = TONES.iter().map(|(n, _)| *n).collect();
+    println!("\nPapiertöne (--tone): {} oder #rrggbb", tones.join(", "));
 }
 
 fn main() -> ExitCode {
