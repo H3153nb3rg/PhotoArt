@@ -1,0 +1,77 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PhotoArt</title>
+    <link rel="stylesheet" href="style.css" />
+    <script src="main.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">PhotoArt</div>
+      <button id="btn-open" class="btn">Foto öffnen</button>
+      <div class="spacer"></div>
+      <div id="status" class="status" aria-live="polite"></div>
+      <span class="badge" title="Alle Bilder werden auf diesem Rechner verarbeitet">Lokal</span>
+      <button id="btn-export-png" class="btn" disabled>Export PNG</button>
+      <button id="btn-export-tiff" class="btn btn-primary" disabled>Export TIFF (16 Bit)</button>
+    </header>
+
+    <main class="layout">
+      <aside class="panel styles">
+        <h2>Stile</h2>
+        <p class="hint">Bis zu 3 Stile anklicken und mischen.</p>
+        <div id="style-list"></div>
+      </aside>
+
+      <section class="workspace">
+        <div class="viewbar">
+          <div class="segmented" role="tablist" aria-label="Vergleichsansicht">
+            <button data-mode="slider" class="active">Schieberegler</button>
+            <button data-mode="side">Nebeneinander</button>
+            <button data-mode="result">Nur Ergebnis</button>
+          </div>
+          <span class="hint">Leertaste halten zeigt das Original</span>
+        </div>
+        <div id="stage" class="stage">
+          <div id="empty" class="empty">
+            <div class="empty-icon">🖼️</div>
+            <p>Foto öffnen oder hierher ziehen</p>
+            <p class="hint">JPEG, PNG, TIFF, WebP</p>
+          </div>
+          <div id="compare" class="compare hidden">
+            <div class="pane pane-before">
+              <img id="img-before" alt="Original" draggable="false" />
+              <span class="tag">Vorher</span>
+            </div>
+            <div class="pane pane-after">
+              <img id="img-after" alt="Ergebnis" draggable="false" />
+              <span class="tag tag-right">Nachher</span>
+            </div>
+            <div id="divider" class="divider"><div class="handle">⇆</div></div>
+          </div>
+          <div id="busy" class="busy hidden"><div class="spinner"></div></div>
+        </div>
+      </section>
+
+      <aside class="panel settings">
+        <h2>Einstellungen</h2>
+        <label class="field">
+          <span>Stilstärke <output id="out-strength">80 %</output></span>
+          <input id="strength" type="range" min="0" max="100" value="80" />
+        </label>
+        <label class="field">
+          <span>Farbtreue <output id="out-color">0 %</output></span>
+          <input id="color" type="range" min="0" max="100" value="0" />
+          <small class="hint">Übernimmt die Farben des Originals, z. B. für Buntstift.</small>
+        </label>
+        <h3>Mischung</h3>
+        <div id="mix-list" class="mix-list"><p class="hint">Noch kein Stil gewählt.</p></div>
+        <h3>Bild</h3>
+        <dl id="info" class="info"></dl>
+      </aside>
+    </main>
+  </body>
+</html>

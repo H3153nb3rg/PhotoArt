@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = ["crates/photoart-core", "crates/photoart-cli", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/H3153nb3rg/PhotoArt"
+rust-version = "1.80"
+
+[workspace.dependencies]
+photoart-core = { path = "crates/photoart-core" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "tiff", "webp", "rayon"] }
+rayon = "1.10"
+
+[profile.dev]
+# Bildfilter sind im Debug-Build sonst sehr langsam
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+[profile.dev.package.photoart-core]
+opt-level = 3

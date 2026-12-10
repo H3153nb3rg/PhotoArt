@@ -1,0 +1,15 @@
+[package]
+name = "photoart-cli"
+description = "PhotoArt auf der Kommandozeile, auch für Stapelverarbeitung"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "photoart-cli"
+path = "src/main.rs"
+
+[dependencies]
+photoart-core.workspace = true
