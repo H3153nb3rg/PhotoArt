@@ -26,7 +26,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi", "deb", "appimage", "dmg"],
-    "category": "Graphics",
+    "category": "GraphicsAndDesign",
     "shortDescription": "Fotos in Zeichnungen und Malereien verwandeln",
     "license": "GPL-3.0-or-later",
     "licenseFile": "../LICENSE",
