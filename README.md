@@ -5,20 +5,30 @@ Open-Source-Desktop-App, die Fotos lokal in Zeichnungen und Malereien verwandelt
 - Konzept: [docs/konzept.md](docs/konzept.md)
 - Lizenz: [GPL-3.0](LICENSE)
 
-## Stand: Prototyp 0.1
+## Stand: Prototyp 0.2
 
-Der erste Prototyp deckt den Kernablauf ab, komplett lokal und ohne KI:
+Alles läuft lokal und ohne KI (Render-Stufe 1 aus dem Konzept).
 
 - Foto öffnen (Dialog, Drag-and-Drop oder als Startargument), EXIF-Drehung wird beachtet
-- 5 klassische Stile (Render-Stufe 1): Bleistift, Tusche, Aquarell, Öl, Comic
-- Stilkacheln zeigen das eigene Foto im jeweiligen Stil
-- Stilstärke 0–100 %, Farbtreue (Originalfarben übernehmen, z. B. für Buntstift)
-- Bis zu 3 Stile gewichtet mischen
-- Vergleich: Schieberegler, Nebeneinander, nur Ergebnis, Leertaste halten zeigt das Original
+- **18 Stile** in vier Gruppen, jeder mit eigenen Reglern (siehe unten)
+- **Malgründe**: 9 Papiere, Leinwände und eine Holztafel mit Relief im Streiflicht. Das Medium reagiert darauf: Grafit, Kohle und Kreide haften auf den Erhebungen, Aquarellpigment sammelt sich in den Tälern, dünne Farbe lässt die Leinwand durchscheinen. Papierton frei wählbar.
+- **Pinselstrich-Maler** für die Malstile: Striche folgen den Formen des Fotos, mit Borstenspuren, trockenem Pinsel und Pastosität (Farbrelief)
+- **Farbverhalten**: Paletten (Original, Warm, Kühl, Erdtöne, Leuchtend, Gedämpft, Sepia), Farbzerlegung, farbige Schatten, Farbverfremdung, Firnis
+- Stilstärke 0–100 %, Farbtreue, bis zu 3 Stile gewichtet mischen
+- Vergleich: Schieberegler, Nebeneinander, nur Ergebnis, Leertaste zeigt das Original
 - Export in voller Auflösung als PNG (8 Bit) oder TIFF (16 Bit)
 - Stapelverarbeitung über die Kommandozeile `photoart-cli`
 
-Noch nicht enthalten: KI-Stile (ONNX, Diffusion), Cloud-Backend, Masken, Zoom, Verlauf, Projektdateien, Farbprofil-Übernahme beim Export.
+| Gruppe | Stile |
+|---|---|
+| Zeichnung | Bleistift, Kohle, Buntstift, Rötel & Kreide, Tusche (Feder, Lavierung), Radierung |
+| Malerei | Aquarell, Gouache, Öl (pastos), Pastell |
+| Kunstrichtungen | Impressionismus, Postimpressionismus, Pointillismus, Expressionismus, Alte Meister |
+| Grafik | Comic, Holzschnitt, Pop-Art |
+
+Stile sind nach Techniken und Epochen benannt, nicht nach einzelnen Künstlern.
+
+Noch nicht enthalten: KI-Stile (ONNX, Diffusion), Cloud-Backend, Masken, Zoom, Verlauf, Projektdateien, Farbprofil-Übernahme beim Export, eigene Presets.
 
 ## Unter Windows bauen und starten
 
@@ -56,16 +66,23 @@ Unter Linux werden zusätzlich die WebKitGTK-Pakete gebraucht (siehe [Tauri-Vora
 
 ```powershell
 cargo run --release -p photoart-cli -- --list
+cargo run --release -p photoart-cli -- -s oil -p impasto=85 -p palette=Erdtöne -u canvas -o ausgabe foto.jpg
 cargo run --release -p photoart-cli -- -s aquarell:60 -s tusche:40 -t 80 -f tiff -o ausgabe C:\Fotos\*.jpg
 ```
 
 | Option | Bedeutung |
 |---|---|
 | `-s STIL[:GEWICHT]` | Stil hinzufügen (bis zu 3), Gewicht 0–100 |
+| `-p NAME=WERT` | Regler für den zuletzt genannten Stil, Auswahlfelder auch per Name |
+| `-u GRUND` | Malgrund, z. B. `canvas`, `watercolorPaper`, `pastelPaper` |
+| `--tone TON` | Papierton, z. B. `Sand` oder `#e8dcc0` |
+| `-r PROZENT` | Reliefstärke des Malgrunds (Standard 60) |
 | `-t PROZENT` | Stilstärke (Standard 100) |
 | `-c PROZENT` | Farbtreue zum Original (Standard 0) |
 | `-f png\|png16\|tiff` | Ausgabeformat (Standard png) |
 | `-o ORDNER` | Zielordner, sonst neben dem Original |
+
+`--list` zeigt alle Stile mit ihren Reglern, Malgründe und Papiertöne.
 
 In PowerShell werden Platzhalter wie `*.jpg` nicht automatisch erweitert; dort `(Get-ChildItem C:\Fotos\*.jpg).FullName` übergeben.
 
@@ -73,12 +90,12 @@ In PowerShell werden Platzhalter wie `*.jpg` nicht automatisch erweitert; dort `
 
 | Ordner | Inhalt |
 |---|---|
-| `crates/photoart-core` | Rust-Kern: Bildpuffer, Filter, Mischung, Stärke, Ein-/Ausgabe (mit Tests) |
+| `crates/photoart-core` | Rust-Kern: Bildpuffer, Malgründe (`substrate.rs`), Richtungsfeld und Strichtexturen (`field.rs`), Pinselstrich-Maler (`painter.rs`), Farbverhalten (`color.rs`), Stile (`filters/`, Katalog in `style.rs`), Mischung, Ein-/Ausgabe (mit Tests) |
 | `crates/photoart-cli` | Kommandozeile, auch für Stapelverarbeitung |
 | `src-tauri` | Tauri-App: Befehle für Öffnen, Vorschau, Stilkacheln, Export |
 | `ui` | Oberfläche (HTML, CSS, JavaScript ohne Build-Schritt) |
 
-Die Filter rechnen auflösungsunabhängig: Die Vorschau (lange Kante 1600 px) sieht wie das Endergebnis in voller Auflösung aus. Stilergebnisse der Vorschau werden zwischengespeichert, daher reagieren Stärke, Farbtreue und Mischung ohne Neuberechnung der Filter.
+Die Stile rechnen auflösungsunabhängig: Die Vorschau (lange Kante 1400 px) sieht wie das Endergebnis in voller Auflösung aus. Der Pinselstrich-Maler plant die Striche auf einer Analysefassung und rastert sie im Export nur feiner, so entstehen dieselben Striche. Stilergebnisse der Vorschau werden zwischengespeichert, daher reagieren Stärke, Farbtreue und Mischung ohne Neuberechnung.
 
 Tests: `cargo test --workspace`
 

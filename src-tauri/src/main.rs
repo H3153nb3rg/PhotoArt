@@ -2,15 +2,17 @@
 //! PhotoArt Desktop-App: Tauri-Befehle zwischen Oberfläche und Rust-Kern.
 //!
 //! Die Oberfläche arbeitet auf einer verkleinerten Vorschau (lange Kante
-//! höchstens [`PREVIEW_EDGE`] px). Stilergebnisse werden je Stil zwischen-
-//! gespeichert, sodass Stärke, Farbtreue und Mischgewichte sofort reagieren.
-//! Der Export rechnet dieselben Einstellungen in voller Auflösung.
+//! höchstens [`PREVIEW_EDGE`] px). Stilergebnisse werden je Stil, Parameter
+//! und Malgrund zwischengespeichert, sodass Stärke, Farbtreue und
+//! Mischgewichte sofort reagieren. Der Export rechnet dieselben
+//! Einstellungen in voller Auflösung.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use photoart_core::io::encode_jpeg;
 use photoart_core::{
-    compose, load_image, render, save_image, ExportFormat, Image, RenderSettings, StyleId,
+    compose, find_style, load_image, render, save_image, ExportFormat, Image, RenderSettings,
+    StyleDef, Substrate, SubstrateKind, STYLES, TONES,
 };
 use serde::Serialize;
 use std::collections::HashMap;
@@ -21,15 +23,19 @@ use std::time::Instant;
 use tauri::ipc::Response;
 use tauri::State;
 
-const PREVIEW_EDGE: usize = 1600;
+const PREVIEW_EDGE: usize = 1400;
 const THUMB_EDGE: usize = 240;
+const CACHE_LIMIT: usize = 24;
 
 struct Session {
     id: u64,
     original: Arc<Image>,
     preview: Arc<Image>,
     thumb: Arc<Image>,
-    cache: HashMap<StyleId, Arc<Image>>,
+    /// Stilergebnisse der Vorschau, Schlüssel: Stil, Parameter, Malgrund
+    cache: HashMap<String, Arc<Image>>,
+    /// Malgrund der Vorschau, Schlüssel: Art, Ton, Relief
+    substrate: Option<(String, Arc<Substrate>)>,
 }
 
 #[derive(Default)]
@@ -39,14 +45,6 @@ struct AppState {
 }
 
 type CmdResult<T> = Result<T, String>;
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct StyleInfo {
-    key: &'static str,
-    label: &'static str,
-    group: &'static str,
-}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +64,25 @@ struct ExportInfo {
     width: usize,
     height: usize,
     millis: u128,
+}
+
+#[derive(Serialize)]
+struct SubstrateInfo {
+    key: SubstrateKind,
+    label: &'static str,
+}
+
+#[derive(Serialize)]
+struct ToneInfo {
+    name: &'static str,
+    rgb: [f32; 3],
+}
+
+#[derive(Serialize)]
+struct Catalog {
+    styles: &'static [StyleDef],
+    substrates: Vec<SubstrateInfo>,
+    tones: Vec<ToneInfo>,
 }
 
 async fn blocking<T: Send + 'static>(
@@ -105,16 +122,23 @@ fn startup_file() -> Option<String> {
         .map(|p| p.display().to_string())
 }
 
+/// Stile mit Parametern, Malgründe und Papiertöne für die Oberfläche.
 #[tauri::command]
-fn list_styles() -> Vec<StyleInfo> {
-    StyleId::ALL
-        .iter()
-        .map(|s| StyleInfo {
-            key: s.key(),
-            label: s.label(),
-            group: s.group(),
-        })
-        .collect()
+fn catalog() -> Catalog {
+    Catalog {
+        styles: &STYLES,
+        substrates: SubstrateKind::ALL
+            .iter()
+            .map(|k| SubstrateInfo {
+                key: *k,
+                label: k.label(),
+            })
+            .collect(),
+        tones: TONES
+            .iter()
+            .map(|(name, rgb)| ToneInfo { name, rgb: *rgb })
+            .collect(),
+    }
 }
 
 #[tauri::command]
@@ -143,6 +167,7 @@ async fn open_image(path: PathBuf, state: State<'_, Arc<AppState>>) -> CmdResult
             preview: Arc::new(preview),
             thumb: Arc::new(thumb),
             cache: HashMap::new(),
+            substrate: None,
         });
         Ok(info)
     })
@@ -164,16 +189,49 @@ async fn original_preview(state: State<'_, Arc<AppState>>) -> CmdResult<Response
 
 /// Kleines Vorschaubild des eigenen Fotos im jeweiligen Stil (für die Stilkacheln).
 #[tauri::command]
-async fn style_thumbnail(style: StyleId, state: State<'_, Arc<AppState>>) -> CmdResult<Response> {
+async fn style_thumbnail(style: String, state: State<'_, Arc<AppState>>) -> CmdResult<Response> {
     let state = state.inner().clone();
     blocking(move || {
+        let def = find_style(&style).ok_or(format!("Unbekannter Stil '{style}'"))?;
         let thumb = current(&state)?.thumb;
-        let out = style.apply(&thumb);
+        let out = def.apply_default(&thumb);
         Ok(Response::new(
             encode_jpeg(&out, 85).map_err(|e| e.to_string())?,
         ))
     })
     .await
+}
+
+fn preview_substrate(
+    state: &AppState,
+    id: u64,
+    settings: &RenderSettings,
+    preview: &Image,
+) -> CmdResult<Arc<Substrate>> {
+    let (kind, tone, relief) = settings.resolve_substrate();
+    let key = format!("{kind:?}|{tone:?}|{relief}");
+    if let Some(s) = state.session.lock().map_err(|_| "Sperre defekt")?.as_ref() {
+        if let Some((k, sub)) = &s.substrate {
+            if *k == key {
+                return Ok(sub.clone());
+            }
+        }
+    }
+    let sub = Arc::new(Substrate::new(
+        kind,
+        tone,
+        relief,
+        preview.width,
+        preview.height,
+    ));
+    if let Some(s) = state.session.lock().map_err(|_| "Sperre defekt")?.as_mut() {
+        if s.id == id {
+            s.substrate = Some((key, sub.clone()));
+            // anderer Malgrund: alte Stilergebnisse passen nicht mehr
+            s.cache.clear();
+        }
+    }
+    Ok(sub)
 }
 
 /// Rendert die Vorschau mit den aktuellen Einstellungen und liefert ein JPEG.
@@ -185,21 +243,30 @@ async fn render_preview(
     let state = state.inner().clone();
     blocking(move || {
         let Snapshot { id, preview, .. } = current(&state)?;
+        let sub = preview_substrate(&state, id, &settings, &preview)?;
         let mut styled: Vec<(Arc<Image>, f32)> = Vec::new();
-        for layer in settings.active_layers() {
+        for (def, layer) in settings.active_layers() {
+            let key = format!(
+                "{}|{}",
+                def.key,
+                serde_json::to_string(&layer.params).unwrap_or_default()
+            );
             let cached = state
                 .session
                 .lock()
                 .map_err(|_| "Sperre defekt")?
                 .as_ref()
-                .and_then(|s| s.cache.get(&layer.style).cloned());
+                .and_then(|s| s.cache.get(&key).cloned());
             let img = match cached {
                 Some(img) => img,
                 None => {
-                    let img = Arc::new(layer.style.apply(&preview));
+                    let img = Arc::new(def.apply(&preview, &layer.params, &sub));
                     if let Some(s) = state.session.lock().map_err(|_| "Sperre defekt")?.as_mut() {
                         if s.id == id {
-                            s.cache.insert(layer.style, img.clone());
+                            if s.cache.len() >= CACHE_LIMIT {
+                                s.cache.clear();
+                            }
+                            s.cache.insert(key, img.clone());
                         }
                     }
                     img
@@ -247,7 +314,7 @@ fn main() {
         .manage(Arc::new(AppState::default()))
         .invoke_handler(tauri::generate_handler![
             startup_file,
-            list_styles,
+            catalog,
             open_image,
             original_preview,
             style_thumbnail,
