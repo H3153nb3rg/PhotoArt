@@ -129,3 +129,43 @@ pub fn worley2(x: f32, y: f32, seed: u32) -> (f32, f32) {
     }
     (f1, f2)
 }
+
+/// Nächster Zellpunkt eines Zellrauschens: Abstände F1, F2 sowie Position
+/// und Kennung der nächsten Zelle.
+pub struct Cell {
+    pub f1: f32,
+    pub f2: f32,
+    pub cx: f32,
+    pub cy: f32,
+    pub id: u32,
+}
+
+pub fn worley_cell(x: f32, y: f32, seed: u32) -> Cell {
+    let (xi, yi) = (x.floor() as i32, y.floor() as i32);
+    let mut best = Cell {
+        f1: f32::MAX,
+        f2: f32::MAX,
+        cx: 0.0,
+        cy: 0.0,
+        id: 0,
+    };
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            let (gx, gy) = (xi + dx, yi + dy);
+            let h = hash3(gx as u32, gy as u32, seed);
+            let px = gx as f32 + 0.1 + 0.8 * (h & 0xffff) as f32 / 65535.0;
+            let py = gy as f32 + 0.1 + 0.8 * (h >> 16) as f32 / 65535.0;
+            let d = ((px - x).powi(2) + (py - y).powi(2)).sqrt();
+            if d < best.f1 {
+                best.f2 = best.f1;
+                best.f1 = d;
+                best.cx = px;
+                best.cy = py;
+                best.id = h;
+            } else if d < best.f2 {
+                best.f2 = d;
+            }
+        }
+    }
+    best
+}

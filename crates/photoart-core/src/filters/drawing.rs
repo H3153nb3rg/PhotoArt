@@ -4,22 +4,55 @@
 //! auf den Erhebungen des Papiers.
 
 use super::lines::dodge_lines;
-use super::{Ctx, SEED};
+use super::Ctx;
 use crate::blur::gaussian;
 use crate::buffer::{clamp3, lerp, lerp3, saturate, smoothstep, Image, Plane};
-use crate::color::palette;
-use crate::field::{lic, Field};
+use crate::field::{lic, Direction, Field};
 use crate::params::ParamSpec;
 use crate::substrate::tooth;
-use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+use std::f32::consts::FRAC_PI_2;
 
-pub const STROKE_DIRS: &[&str] = &["Folgt der Form", "Diagonal", "Kreuzschraffur"];
+pub const STROKE_DIRS: &[&str] = &[
+    "Folgt der Form",
+    "Fester Winkel",
+    "Kreuzschraffur",
+    "Form + Winkel",
+    "Kreisend",
+    "Strahlenförmig",
+    "Wirbel",
+    "Chaotisch",
+];
 
-fn stroke_field(ctx: &Ctx, choice: usize) -> Field {
-    match choice {
-        0 => Field::from_image(ctx.img, 2.0, 9.0, -FRAC_PI_4),
-        _ => Field::constant(ctx.img.width, ctx.img.height, -FRAC_PI_4),
-    }
+const P_ANGLE: ParamSpec = ParamSpec::angle(
+    "angle",
+    "Winkel",
+    45.0,
+    "Strichwinkel in Grad für \"Fester Winkel\" und \"Form + Winkel\"",
+);
+
+/// Richtungsfeld der Striche und ob kreuzschraffiert wird.
+fn stroke_field(ctx: &Ctx, sigma: f32, rho: f32) -> (Field, bool) {
+    let choice = if ctx.p.has("direction") {
+        ctx.p.choice("direction")
+    } else {
+        0
+    };
+    let angle = if ctx.p.has("angle") {
+        ctx.p.get("angle")
+    } else {
+        45.0
+    };
+    let dir = match choice {
+        1 => Direction::Fixed(angle),
+        2 => Direction::Form,
+        3 => Direction::FormAngle(angle),
+        4 => Direction::Circular,
+        5 => Direction::Radial,
+        6 => Direction::Swirl,
+        7 => Direction::Chaotic,
+        _ => Direction::Form,
+    };
+    (ctx.field(dir, sigma, rho), choice == 2)
 }
 
 /// Strichdeckung für einen gewünschten Tonwert: In dunklen Bereichen werden
@@ -102,6 +135,7 @@ pub const PENCIL_PARAMS: &[ParamSpec] = &[
         0,
         "Richtung der Schraffur",
     ),
+    P_ANGLE,
     ParamSpec::pct("contour", "Konturen", 60.0, "Stärke der Umrisslinien"),
     ParamSpec::pct("detail", "Detail", 55.0, "Feinheit der Linien und Tonwerte"),
     ParamSpec::pct(
@@ -122,14 +156,13 @@ pub fn pencil(ctx: &Ctx) -> Image {
     let (s, p) = (ctx.s, &ctx.p);
     let soft = p.pct("hardness");
     let detail = p.pct("detail");
-    let dir = p.choice("direction");
     let l = auto_levels(&gaussian(&ctx.img.luma(), 0.5 * s));
     let tone = gaussian(&l, (1.0 + (1.0 - detail) * 3.0) * s);
     let dmax = 0.45 + 0.45 * soft;
     // Zeichnungen sind heller als Fotos: Mitteltöne deutlich aufhellen
     let dark = tone.map(|t| (1.0 - t).clamp(0.0, 1.0).powf(1.6 - 0.4 * soft));
-    let field = stroke_field(ctx, dir);
-    let strokes = hatch_coverage(&dark, &field, s, 9.0, 0.7 + soft * 0.4, dir == 2, SEED);
+    let (field, cross) = stroke_field(ctx, 2.0, 9.0);
+    let strokes = hatch_coverage(&dark, &field, s, 9.0, 0.7 + soft * 0.4, cross, ctx.seed(0));
     let contour = dodge_lines(&l, (2.0 + (1.0 - detail) * 6.0) * s);
     let hatch = p.pct("hatching");
     let cw = p.pct("contour");
@@ -170,6 +203,14 @@ pub const CHARCOAL_PARAMS: &[ParamSpec] = &[
     ParamSpec::pct("contrast", "Kontrast", 60.0, "Tiefe der Schwärzen"),
     ParamSpec::pct("smudge", "Verwischen", 50.0, "Weich verriebene Übergänge"),
     ParamSpec::pct("width", "Strichbreite", 55.0, "Breite der Kohlestriche"),
+    ParamSpec::choice(
+        "direction",
+        "Strichführung",
+        STROKE_DIRS,
+        0,
+        "Richtung der Kohlestriche",
+    ),
+    P_ANGLE,
     ParamSpec::pct(
         "highlights",
         "Radierte Lichter",
@@ -193,8 +234,16 @@ pub fn charcoal(ctx: &Ctx) -> Image {
         let d = (1.0 - t).clamp(0.0, 1.0);
         smoothstep(0.25 - contrast * 0.1, 1.05 - contrast * 0.3, d).powf(1.3)
     });
-    let field = Field::from_image(ctx.img, 3.0, 12.0, -FRAC_PI_4);
-    let strokes = hatch_coverage(&dark, &field, s, 12.0, 1.2 + width * 2.5, false, SEED + 10);
+    let (field, _) = stroke_field(ctx, 3.0, 12.0);
+    let strokes = hatch_coverage(
+        &dark,
+        &field,
+        s,
+        12.0,
+        1.2 + width * 2.5,
+        false,
+        ctx.seed(10),
+    );
     let contour = dodge_lines(&l, (4.0 + width * 6.0) * s);
     let mut cov = Plane {
         data: (0..dark.data.len())
@@ -244,6 +293,7 @@ pub const COLORED_PENCIL_PARAMS: &[ParamSpec] = &[
         0,
         "Richtung der Striche",
     ),
+    P_ANGLE,
     ParamSpec::pct("contour", "Konturen", 45.0, "Dunkle Umrisse"),
     ParamSpec::pct("grain", "Papierkörnung", 70.0, "Weißes Papier blitzt durch"),
     ParamSpec::choice(
@@ -258,10 +308,9 @@ pub const COLORED_PENCIL_PARAMS: &[ParamSpec] = &[
 pub fn colored_pencil(ctx: &Ctx) -> Image {
     let (s, p) = (ctx.s, &ctx.p);
     let intensity = p.pct("intensity");
-    let pal = p.choice("palette");
-    let dir = p.choice("direction");
+    let pal = ctx.palette();
     let base = crate::blur::gaussian_rgb(ctx.img, 1.2 * s);
-    let colors = base.map_xy(|_, _, c| clamp3(saturate(palette(c, pal), 1.15 + intensity * 0.5)));
+    let colors = base.map_xy(|_, _, c| clamp3(saturate(pal.apply(c), 1.15 + intensity * 0.5)));
     // Deckung: wie stark die Farbe vom Papier abweicht
     let tone = ctx.sub.tone;
     let want = Plane {
@@ -278,8 +327,8 @@ pub fn colored_pencil(ctx: &Ctx) -> Image {
         width: colors.width,
         height: colors.height,
     };
-    let field = stroke_field(ctx, dir);
-    let strokes = hatch_coverage(&want, &field, s, 8.0, 0.8, dir == 2, SEED + 20);
+    let (field, cross) = stroke_field(ctx, 2.0, 9.0);
+    let strokes = hatch_coverage(&want, &field, s, 8.0, 0.8, cross, ctx.seed(20));
     let l = ctx.img.luma();
     let contour = dodge_lines(&gaussian(&l, 0.6 * s), 3.0 * s);
     let density = p.pct("density");
@@ -312,6 +361,7 @@ pub const SANGUINE_PARAMS: &[ParamSpec] = &[
         1,
         "Richtung der Schraffur",
     ),
+    P_ANGLE,
     ParamSpec::choice(
         "chalk",
         "Kreide",
@@ -330,7 +380,6 @@ pub const SANGUINE_PARAMS: &[ParamSpec] = &[
 pub fn sanguine(ctx: &Ctx) -> Image {
     let (s, p) = (ctx.s, &ctx.p);
     let contrast = p.pct("contrast");
-    let dir = p.choice("direction");
     let l = auto_levels(&gaussian(&ctx.img.luma(), 1.0 * s));
     let tone = gaussian(&l, 2.0 * s);
     let dark = tone.map(|t| {
@@ -339,9 +388,17 @@ pub fn sanguine(ctx: &Ctx) -> Image {
             .powf(1.1)
     });
     let light = tone.map(|t| smoothstep(0.6, 0.92, t));
-    let field = stroke_field(ctx, dir);
-    let sd = hatch_coverage(&dark, &field, s, 9.0, 1.0, dir == 2, SEED + 30);
-    let sl = hatch_coverage(&light, &field.rotated(0.35), s, 7.0, 1.0, false, SEED + 31);
+    let (field, cross) = stroke_field(ctx, 2.0, 9.0);
+    let sd = hatch_coverage(&dark, &field, s, 9.0, 1.0, cross, ctx.seed(30));
+    let sl = hatch_coverage(
+        &light,
+        &field.rotated(0.35),
+        s,
+        7.0,
+        1.0,
+        false,
+        ctx.seed(31),
+    );
     let contour = dodge_lines(&l, 3.5 * s);
     let chalk = match p.choice("chalk") {
         1 => [0.30, 0.19, 0.12],

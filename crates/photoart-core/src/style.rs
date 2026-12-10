@@ -3,7 +3,9 @@
 //! KI-Stile kommen später über Stilpakete dazu.
 
 use crate::buffer::Image;
-use crate::filters::{drawing, graphic, movements, painting, pen, watercolor, Ctx};
+use crate::filters::{
+    drawing, graphic, hand_warp, modern, movements, painting, pen, watercolor, Ctx, Variation,
+};
 use crate::params::{ParamSpec, ParamValues, Params};
 use crate::substrate::{Substrate, SubstrateKind, TONES};
 use serde::Serialize;
@@ -26,8 +28,20 @@ pub struct StyleDef {
 
 impl StyleDef {
     /// Berechnet den Stil mit voller Stärke.
-    pub fn apply(&self, img: &Image, values: &ParamValues, substrate: &Substrate) -> Image {
-        (self.apply)(&Ctx::new(img, Params::new(self.params, values), substrate))
+    pub fn apply(
+        &self,
+        img: &Image,
+        values: &ParamValues,
+        substrate: &Substrate,
+        var: Variation,
+    ) -> Image {
+        let params = Params::new(self.params, values);
+        if var.chaos > 0.0 {
+            let warped = hand_warp(img, var.chaos, var.seed.wrapping_mul(31).wrapping_add(7));
+            (self.apply)(&Ctx::new(&warped, params, substrate, var))
+        } else {
+            (self.apply)(&Ctx::new(img, params, substrate, var))
+        }
     }
 
     pub fn tone_color(&self) -> [f32; 3] {
@@ -43,7 +57,7 @@ impl StyleDef {
             img.width,
             img.height,
         );
-        self.apply(img, &ParamValues::new(), &sub)
+        self.apply(img, &ParamValues::new(), &sub, Variation::default())
     }
 }
 
@@ -72,7 +86,7 @@ const fn def(
 
 use SubstrateKind as K;
 
-pub static STYLES: [StyleDef; 18] = [
+pub static STYLES: [StyleDef; 22] = [
     def(
         "pencil",
         "Bleistift",
@@ -164,6 +178,16 @@ pub static STYLES: [StyleDef; 18] = [
         painting::oil,
     ),
     def(
+        "knife",
+        "Spachtel",
+        "Malerei",
+        "Mit dem Malmesser aufgetragen: flach, scharfe Grate",
+        painting::KNIFE_PARAMS,
+        K::Canvas,
+        1,
+        painting::knife,
+    ),
+    def(
         "pastel",
         "Pastell",
         "Malerei",
@@ -172,6 +196,16 @@ pub static STYLES: [StyleDef; 18] = [
         K::PastelPaper,
         5,
         painting::pastel,
+    ),
+    def(
+        "sumi",
+        "Tuschmalerei",
+        "Malerei",
+        "Pinsel und Tusche auf Japanpapier, viel Leere",
+        painting::SUMI_PARAMS,
+        K::JapanPaper,
+        1,
+        painting::sumi,
     ),
     def(
         "impressionism",
@@ -214,6 +248,26 @@ pub static STYLES: [StyleDef; 18] = [
         movements::expressionism,
     ),
     def(
+        "fauvism",
+        "Fauvismus",
+        "Kunstrichtungen",
+        "Reine, willkürliche Farben, offene Leinwand",
+        modern::FAUVISM_PARAMS,
+        K::Canvas,
+        0,
+        modern::fauvism,
+    ),
+    def(
+        "cubism",
+        "Kubismus",
+        "Kunstrichtungen",
+        "Facettierte Flächen, gebrochene Perspektive",
+        modern::CUBISM_PARAMS,
+        K::Canvas,
+        2,
+        modern::cubism,
+    ),
+    def(
         "oldMasters",
         "Alte Meister",
         "Kunstrichtungen",
@@ -239,8 +293,8 @@ pub static STYLES: [StyleDef; 18] = [
         "Grafik",
         "Schwarzdruck mit Schnittspuren",
         graphic::WOODCUT_PARAMS,
-        K::LaidPaper,
-        2,
+        K::JapanPaper,
+        1,
         graphic::woodcut,
     ),
     def(

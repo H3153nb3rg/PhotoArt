@@ -44,6 +44,26 @@ impl ParamSpec {
         }
     }
 
+    /// Winkel in Grad 0–180.
+    pub const fn angle(
+        key: &'static str,
+        label: &'static str,
+        default: f32,
+        hint: &'static str,
+    ) -> Self {
+        ParamSpec {
+            key,
+            label,
+            hint,
+            default,
+            kind: ParamKind::Range {
+                min: 0.0,
+                max: 180.0,
+                step: 1.0,
+            },
+        }
+    }
+
     /// Auswahlliste; der Wert ist der Index der Option.
     pub const fn choice(
         key: &'static str,
@@ -82,6 +102,10 @@ pub struct Params<'a> {
 impl<'a> Params<'a> {
     pub fn new(specs: &'static [ParamSpec], values: &'a ParamValues) -> Self {
         Params { specs, values }
+    }
+
+    pub fn has(&self, key: &str) -> bool {
+        self.specs.iter().any(|p| p.key == key)
     }
 
     pub fn get(&self, key: &str) -> f32 {

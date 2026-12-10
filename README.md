@@ -5,15 +5,18 @@ Open-Source-Desktop-App, die Fotos lokal in Zeichnungen und Malereien verwandelt
 - Konzept: [docs/konzept.md](docs/konzept.md)
 - Lizenz: [GPL-3.0](LICENSE)
 
-## Stand: Prototyp 0.2
+## Stand: Prototyp 0.3
 
 Alles läuft lokal und ohne KI (Render-Stufe 1 aus dem Konzept).
 
 - Foto öffnen (Dialog, Drag-and-Drop oder als Startargument), EXIF-Drehung wird beachtet
-- **18 Stile** in vier Gruppen, jeder mit eigenen Reglern (siehe unten)
-- **Malgründe**: 9 Papiere, Leinwände und eine Holztafel mit Relief im Streiflicht. Das Medium reagiert darauf: Grafit, Kohle und Kreide haften auf den Erhebungen, Aquarellpigment sammelt sich in den Tälern, dünne Farbe lässt die Leinwand durchscheinen. Papierton frei wählbar.
-- **Pinselstrich-Maler** für die Malstile: Striche folgen den Formen des Fotos, mit Borstenspuren, trockenem Pinsel und Pastosität (Farbrelief)
-- **Farbverhalten**: Paletten (Original, Warm, Kühl, Erdtöne, Leuchtend, Gedämpft, Sepia), Farbzerlegung, farbige Schatten, Farbverfremdung, Firnis
+- **22 Stile** in vier Gruppen, jeder mit eigenen Reglern (siehe unten)
+- **Malgründe**: 10 Papiere (neu: Japanpapier mit Fasern), Leinwände und eine Holztafel mit Relief im Streiflicht. Das Medium reagiert darauf: Grafit, Kohle und Kreide haften auf den Erhebungen, Aquarellpigment sammelt sich in den Tälern, dünne Farbe lässt die Leinwand durchscheinen. Papierton frei wählbar.
+- **Pinselstrich-Maler** für die Malstile: Borstenspuren, trockener Pinsel, verjüngte Strichenden, Malmesser (Spachtel)
+- **Pinselführung** wählbar: folgt der Form, fester Winkel, Form + Winkel, kreisend, strahlenförmig, Wirbel, chaotisch (auch für die Zeichenstile und den Holzschnitt)
+- **Farb- und Mischverhalten**: Nass in nass (der Pinsel nimmt Farbe auf und verstreicht sie), zweifarbig geladener Pinsel und ungemischte Schlieren („Farbstruktur“), Farbe türmt sich zu Graten und Wülsten am Strichende, Glanzlichter auf pastoser Farbe
+- **Paletten**: feste Farbstimmungen (Warm, Kühl, Erdtöne, …) und neu aus den Bildfarben: reduziert auf die Hauptfarben oder als Harmonie (komplementär, analog, Triade, split-komplementär) um die Leitfarbe des Fotos
+- **Eigenwilligkeit und Variante**: ein globaler Zufallsfaktor verzieht Formen leicht und macht Strichrichtung, -länge, -breite und Farbe unregelmäßiger; „Neue Variante“ zieht bei gleichen Einstellungen eine andere Zufallsfolge
 - Stilstärke 0–100 %, Farbtreue, bis zu 3 Stile gewichtet mischen
 - Vergleich: Schieberegler, Nebeneinander, nur Ergebnis, Leertaste zeigt das Original
 - Export in voller Auflösung als PNG (8 Bit) oder TIFF (16 Bit)
@@ -22,8 +25,8 @@ Alles läuft lokal und ohne KI (Render-Stufe 1 aus dem Konzept).
 | Gruppe | Stile |
 |---|---|
 | Zeichnung | Bleistift, Kohle, Buntstift, Rötel & Kreide, Tusche (Feder, Lavierung), Radierung |
-| Malerei | Aquarell, Gouache, Öl (pastos), Pastell |
-| Kunstrichtungen | Impressionismus, Postimpressionismus, Pointillismus, Expressionismus, Alte Meister |
+| Malerei | Aquarell, Gouache, Öl (pastos), Spachtel, Pastell, Tuschmalerei (Sumi-e) |
+| Kunstrichtungen | Impressionismus, Postimpressionismus, Pointillismus, Expressionismus, Fauvismus, Kubismus, Alte Meister |
 | Grafik | Comic, Holzschnitt, Pop-Art |
 
 Stile sind nach Techniken und Epochen benannt, nicht nach einzelnen Künstlern.
@@ -67,6 +70,7 @@ Unter Linux werden zusätzlich die WebKitGTK-Pakete gebraucht (siehe [Tauri-Vora
 ```powershell
 cargo run --release -p photoart-cli -- --list
 cargo run --release -p photoart-cli -- -s oil -p impasto=85 -p palette=Erdtöne -u canvas -o ausgabe foto.jpg
+cargo run --release -p photoart-cli -- -s expressionismus -p direction=Wirbel -p palette="Harmonie: komplementär" -x 40 --seed 2 foto.jpg
 cargo run --release -p photoart-cli -- -s aquarell:60 -s tusche:40 -t 80 -f tiff -o ausgabe C:\Fotos\*.jpg
 ```
 
@@ -79,6 +83,8 @@ cargo run --release -p photoart-cli -- -s aquarell:60 -s tusche:40 -t 80 -f tiff
 | `-r PROZENT` | Reliefstärke des Malgrunds (Standard 60) |
 | `-t PROZENT` | Stilstärke (Standard 100) |
 | `-c PROZENT` | Farbtreue zum Original (Standard 0) |
+| `-x PROZENT` | Eigenwilligkeit (Standard 0) |
+| `--seed ZAHL` | Variante; Dateiname bekommt `_vZAHL` |
 | `-f png\|png16\|tiff` | Ausgabeformat (Standard png) |
 | `-o ORDNER` | Zielordner, sonst neben dem Original |
 

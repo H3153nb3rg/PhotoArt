@@ -11,7 +11,7 @@
 use crate::blur::gaussian_rgb;
 use crate::buffer::{clamp3, lerp, lerp3, saturate, smoothstep, Image, Plane};
 use crate::color::hue_rotate;
-use crate::field::Field;
+use crate::field::{Direction, Field};
 use crate::noise::{hash3, value, Rng};
 use rayon::prelude::*;
 
@@ -23,6 +23,8 @@ pub enum Shape {
     Round,
     /// Einzelne Tupfen ohne Strichverlauf
     Dot,
+    /// Malmesser: flach, scharfkantig, verschmiert die nasse Farbe
+    Knife,
 }
 
 /// Pinsel- und Malweise.
@@ -52,12 +54,22 @@ pub struct Brush {
     pub blur: f32,
     /// Trockener Pinsel: Strichenden reißen auf
     pub dry: f32,
-    /// Feste Strichrichtung (Bogenmaß) statt Richtungsfeld
-    pub fixed_angle: Option<f32>,
+    /// Pinselführung
+    pub direction: Direction,
     /// Zufällige Drehung je Strich (Bogenmaß)
     pub angle_jitter: f32,
     /// Glättung des Richtungsfelds in Referenzpixeln (größer = ruhigere Bögen)
     pub field_rho: f32,
+    /// Nass-in-Nass: der Pinsel nimmt Farbe vom Bild auf und verstreicht sie (0..1)
+    pub mix: f32,
+    /// Zweifarbig geladener Pinsel: Farbe wechselt längs des Strichs (0..1)
+    pub load: f32,
+    /// Farbstruktur: ungemischte Farbschlieren längs der Borsten (0..1)
+    pub streaks: f32,
+    /// Strich wird zu den Enden schmaler (0..1)
+    pub taper: f32,
+    /// Eigenwilligkeit: unregelmäßigere Striche (0..1)
+    pub chaos: f32,
 }
 
 impl Default for Brush {
@@ -78,9 +90,14 @@ impl Default for Brush {
             impasto: 0.5,
             blur: 0.8,
             dry: 0.3,
-            fixed_angle: None,
+            direction: Direction::Form,
             angle_jitter: 0.15,
             field_rho: 5.0,
+            mix: 0.0,
+            load: 0.0,
+            streaks: 0.0,
+            taper: 0.0,
+            chaos: 0.0,
         }
     }
 }
@@ -92,6 +109,8 @@ struct Stroke {
     /// Radius in Referenzpixeln
     r: f32,
     color: [f32; 3],
+    /// Zweitfarbe (vom Strichende) für Ladung und Schlieren
+    color2: [f32; 3],
     seed: u32,
 }
 
@@ -120,6 +139,21 @@ impl Painting {
         let gy = (h.get(xi, yi + 1) - h.get(xi, yi - 1)) * 0.5 * scale;
         (1.0 + strength * 2.4 * (gx * 0.7 + gy * 0.7)).clamp(0.55, 1.45)
     }
+
+    /// Glanzlicht auf nasser bzw. gefirnisster Farbe (0..1).
+    pub fn gloss(&self, x: usize, y: usize, scale: f32, strength: f32) -> f32 {
+        let (xi, yi) = (x as isize, y as isize);
+        let h = &self.height;
+        let k = 2.4 * scale * strength;
+        let gx = (h.get(xi + 1, yi) - h.get(xi - 1, yi)) * 0.5 * k;
+        let gy = (h.get(xi, yi + 1) - h.get(xi, yi - 1)) * 0.5 * k;
+        // Halbvektor zwischen Licht (oben links) und Betrachter
+        const H: [f32; 3] = [-0.27, -0.27, 0.924];
+        let n = (gx * gx + gy * gy + 1.0).sqrt();
+        let d = ((-gx * H[0] - gy * H[1] + H[2]) / n).max(0.0);
+        let flat = H[2].powi(40);
+        ((d.powi(40) - flat) / (1.0 - flat)).max(0.0)
+    }
 }
 
 /// Malt `src` mit dem Pinsel `brush` auf einen Grund der Farbe `ground`.
@@ -130,10 +164,14 @@ pub fn paint(src: &Image, brush: &Brush, ground: [f32; 3], seed: u32) -> Paintin
         src.clone()
     };
     let sa = analysis.scale();
-    let field = match brush.fixed_angle {
-        Some(a) => Field::constant(analysis.width, analysis.height, a),
-        None => Field::from_image(&analysis, 1.5, brush.field_rho, std::f32::consts::FRAC_PI_4),
-    };
+    let field = Field::directed(
+        &analysis,
+        brush.direction,
+        1.5,
+        brush.field_rho,
+        brush.chaos * 0.6,
+        seed,
+    );
     let mut canvas = Painting::new(analysis.width, analysis.height, ground);
     let mut all: Vec<Stroke> = Vec::new();
     for (layer, &r_ref) in brush.radii.iter().enumerate() {
@@ -204,24 +242,26 @@ fn plan_layer(
                 }
             }
             // Farbe mit zufälliger Abweichung je Strich
-            let mut color = reference.sample(p[0], p[1]);
-            color = hue_rotate(color, brush.jitter_hue * rng.centered() * 2.0);
-            color = saturate(color, 1.0 + brush.jitter_sat * rng.centered() * 2.0);
-            let v = 1.0 + brush.jitter_value * rng.centered() * 2.0;
-            color = clamp3(color.map(|c| c * v));
+            let chaos = brush.chaos;
+            let jh = brush.jitter_hue * (1.0 + chaos) * rng.centered() * 2.0;
+            let js = 1.0 + brush.jitter_sat * (1.0 + chaos) * rng.centered() * 2.0;
+            let jv = 1.0 + brush.jitter_value * (1.0 + chaos) * rng.centered() * 2.0;
+            let jitter = |c: [f32; 3]| clamp3(saturate(hue_rotate(c, jh), js).map(|v| v * jv));
+            let color = jitter(reference.sample(p[0], p[1]));
 
             let mut pts = vec![p];
-            if brush.shape == Shape::Round && brush.max_len > 0 {
-                let rot = brush.angle_jitter * rng.centered() * 2.0;
+            if brush.shape != Shape::Dot && brush.max_len > 0 {
+                let rot = (brush.angle_jitter + chaos * 0.6) * rng.centered() * 2.0;
                 let (rs, rc) = rot.sin_cos();
                 let turn = |d: [f32; 2]| [d[0] * rc - d[1] * rs, d[0] * rs + d[1] * rc];
                 let mut dir = turn(field.at(p[0], p[1]));
                 if rng.uniform() < 0.5 {
                     dir = [-dir[0], -dir[1]];
                 }
+                let spread = 0.5 + chaos * 0.4;
                 let len_cap = brush.min_len
-                    + ((brush.max_len - brush.min_len) as f32 * (0.5 + rng.uniform() * 0.5))
-                        as usize;
+                    + ((brush.max_len - brush.min_len) as f32
+                        * (1.0 - spread + rng.uniform() * spread)) as usize;
                 for i in 1..=len_cap {
                     let q = [p[0] + dir[0] * r, p[1] + dir[1] * r];
                     if q[0] < 0.0 || q[1] < 0.0 || q[0] > w - 1.0 || q[1] > h - 1.0 {
@@ -239,6 +279,9 @@ fn plan_layer(
                     if t[0] * dir[0] + t[1] * dir[1] < 0.0 {
                         t = [-t[0], -t[1]];
                     }
+                    // eigenwillige Hand: kleine Richtungsfehler je Schritt
+                    let wob = chaos * 0.35 * rng.centered();
+                    let t = [t[0] - t[1] * wob, t[1] + t[0] * wob];
                     let nd = [
                         lerp(dir[0], t[0], brush.curvature),
                         lerp(dir[1], t[1], brush.curvature),
@@ -247,7 +290,17 @@ fn plan_layer(
                     dir = [nd[0] / n, nd[1] / n];
                 }
             }
-            let jr = 1.0 + 0.25 * rng.centered();
+            // Zweitfarbe: Farbe am Strichende, etwas verschoben, damit Schlieren sichtbar werden
+            let end = *pts.last().unwrap();
+            let v2 = 1.0 + 0.12 * rng.centered() * 2.0;
+            let color2 = clamp3(
+                hue_rotate(
+                    jitter(reference.sample(end[0], end[1])),
+                    0.2 * rng.centered(),
+                )
+                .map(|v| v * v2),
+            );
+            let jr = 1.0 + (0.25 + chaos * 0.35) * rng.centered();
             let pts = pts.into_iter().map(|q| [q[0] / sa, q[1] / sa]).collect();
             Some((
                 cell_seed,
@@ -255,6 +308,7 @@ fn plan_layer(
                     pts,
                     r: r_ref * jr,
                     color,
+                    color2,
                     seed: cell_seed,
                 },
             ))
@@ -333,7 +387,9 @@ fn draw(
     let lh = yb - ya;
     // je Pixel: Deckung, Querlage (-1..1), Längsposition (Pixel)
     let mut buf = vec![(0.0f32, 0.0f32, 0.0f32); lw * lh];
-    let edge = 0.8f32;
+    let knife = brush.shape == Shape::Knife;
+    // Malmesser hat scharfe Kanten
+    let edge = if knife { 0.45f32 } else { 0.8f32 };
     let mut total = 0.0f32;
     if pts.len() == 1 {
         let c = pts[0];
@@ -353,7 +409,8 @@ fn draw(
         }
         total = r;
     } else {
-        for seg in pts.windows(2) {
+        let nseg = pts.len() - 1;
+        for (k, seg) in pts.windows(2).enumerate() {
             let (a, b) = (seg[0], seg[1]);
             let dx = b[0] - a[0];
             let dy = b[1] - a[1];
@@ -367,15 +424,29 @@ fn draw(
                 for x in sx0..sx1 {
                     let px = x as f32 + 0.5 - a[0];
                     let py = y as f32 + 0.5 - a[1];
-                    let t = (px * ux + py * uy).clamp(0.0, len);
+                    let t_raw = px * ux + py * uy;
+                    let t = t_raw.clamp(0.0, len);
                     let ax = px - ux * t;
                     let ay = py - uy * t;
-                    let d = (ax * ax + ay * ay).sqrt();
+                    let across = ux * ay - uy * ax;
+                    let mut d = (ax * ax + ay * ay).sqrt();
+                    if knife {
+                        // gerade Kante an Anfang und Ende des Messerzugs
+                        let over = if k == 0 && t_raw < 0.0 {
+                            -t_raw
+                        } else if k == nseg - 1 && t_raw > len {
+                            t_raw - len
+                        } else {
+                            0.0
+                        };
+                        if over > 0.0 {
+                            d = across.abs().max(over * 3.0 + r * 0.5);
+                        }
+                    }
                     let alpha = smoothstep(r + edge, r - edge, d);
                     let e = &mut buf[(y - ya) * lw + (x - x0)];
                     if alpha > e.0 {
-                        let across = (ux * ay - uy * ax) / r;
-                        *e = (alpha, across, total + t);
+                        *e = (alpha, across / r, total + t);
                     }
                 }
             }
@@ -384,33 +455,86 @@ fn draw(
     }
     let total = total.max(1.0);
     let seed_off = (st.seed % 997) as f32 * 3.1;
+    let streak_seed = st.seed ^ 0x5bd1;
     for ly in 0..lh {
         for lx in 0..lw {
-            let (alpha, across, along) = buf[ly * lw + lx];
+            let (mut alpha, mut across, along) = buf[ly * lw + lx];
             if alpha <= 0.0 {
                 continue;
             }
             let along_ref = along / s;
+            let u = along / total;
+            // Verjüngung zu den Enden
+            if brush.taper > 0.0 && st.pts.len() > 1 {
+                let wf = 1.0
+                    - brush.taper
+                        * (0.55 * smoothstep(0.6, 1.0, u) + 0.35 * smoothstep(0.15, 0.0, u));
+                let d = across.abs() * r;
+                alpha = alpha.min(smoothstep(r * wf + edge, r * wf - edge, d));
+                across /= wf.max(0.2);
+                if alpha <= 0.0 {
+                    continue;
+                }
+            }
             // Borsten: Streifen längs zum Strich
             let bt = value(across * st.r * 0.55 + seed_off, along_ref * 0.05, st.seed);
             let mut a = alpha * brush.opacity;
-            a *= 1.0 - brush.bristles * 0.75 * smoothstep(0.55, 0.9, 1.0 - bt);
-            // trockener Pinsel: zum Ende hin reißt der Strich auf
-            let u = along / total;
-            if brush.dry > 0.0 {
-                let gap = smoothstep(0.35, 0.75, 1.0 - bt + (u - 0.6) * brush.dry);
-                a *= 1.0 - brush.dry * gap * smoothstep(0.3, 1.0, u);
+            if knife {
+                // Messer setzt auf Erhebungen auf und lässt Lücken in Zugrichtung
+                let skip = value(along_ref * 0.04 + seed_off, across * 1.5, st.seed);
+                a *= 1.0 - brush.dry * smoothstep(0.55, 0.85, skip) * smoothstep(0.2, 0.9, u);
+            } else {
+                a *= 1.0 - brush.bristles * 0.75 * smoothstep(0.55, 0.9, 1.0 - bt);
+                // trockener Pinsel: zum Ende hin reißt der Strich auf
+                if brush.dry > 0.0 {
+                    let gap = smoothstep(0.35, 0.75, 1.0 - bt + (u - 0.6) * brush.dry);
+                    a *= 1.0 - brush.dry * gap * smoothstep(0.3, 1.0, u);
+                }
             }
             if a <= 0.0 {
                 continue;
             }
             let i = (ya - y0 + ly) * w + (x0 + lx);
+            // Farbe: Ladung wechselt längs des Strichs zur Zweitfarbe
+            let mut c = lerp3(st.color, st.color2, brush.load * smoothstep(0.1, 1.0, u));
+            if brush.streaks > 0.0 {
+                // ungemischte Schlieren der Zweitfarbe und hell/dunkle Bahnen längs der Borsten
+                let sv = value(
+                    across * st.r * 0.2 + seed_off * 1.7,
+                    along_ref * 0.01,
+                    streak_seed,
+                );
+                let sw = value(
+                    across * st.r * 0.45 - seed_off,
+                    along_ref * 0.02,
+                    streak_seed + 1,
+                );
+                c = lerp3(c, st.color2, brush.streaks * smoothstep(0.5, 0.8, sv));
+                let k = 1.0 + (sw - 0.5) * 0.45 * brush.streaks;
+                c = c.map(|v| v * k);
+            }
+            if brush.mix > 0.0 {
+                // Nass-in-Nass: verstreicht die Farbe darunter, mehr zum Strichende
+                let pick = brush.mix * (0.2 + 0.6 * u) * (0.55 + 0.45 * bt);
+                c = lerp3(c, col[i], pick * cov[i]);
+            }
             let tint = 1.0 + (bt - 0.5) * 0.14 * brush.bristles;
-            let c = clamp3(st.color.map(|v| v * tint));
+            let c = clamp3(c.map(|v| v * tint));
             col[i] = lerp3(col[i], c, a);
-            let ridge = 0.35 * smoothstep(0.55, 0.95, across.abs());
-            let thick = brush.impasto * ((0.5 + 0.5 * bt) * (1.0 - 0.4 * across * across) + ridge);
-            hgt[i] = lerp(hgt[i], thick + hgt[i] * 0.35, a);
+            // Relief: Borstenrillen, Randwülste, Farbanhäufung am Strichende
+            let thick = if knife {
+                // Farbe wird zur Seite und ans Ende geschoben, die Fläche bleibt glatt
+                let ridge =
+                    0.6 * smoothstep(0.82, 1.0, across) + 0.2 * smoothstep(0.85, 1.0, -across);
+                let scrape = 0.15 * (value(along_ref * 0.02, across * 2.0, st.seed) - 0.5);
+                brush.impasto * (0.55 + ridge + scrape + 0.4 * smoothstep(0.88, 1.0, u))
+            } else {
+                let ridge = 0.35 * smoothstep(0.55, 0.95, across.abs());
+                let blob = 0.45 * smoothstep(0.82, 1.0, u) + 0.2 * smoothstep(0.12, 0.0, u);
+                brush.impasto * ((0.5 + 0.5 * bt) * (1.0 - 0.4 * across * across) + ridge + blob)
+            };
+            // Farbe türmt sich auf vorhandener Farbe auf
+            hgt[i] = hgt[i] * (1.0 - 0.55 * a) + thick * a;
             cov[i] = cov[i] + a * (1.0 - cov[i]);
         }
     }

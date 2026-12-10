@@ -24,10 +24,11 @@ pub enum SubstrateKind {
     Canvas,
     FineLinen,
     Panel,
+    JapanPaper,
 }
 
 impl SubstrateKind {
-    pub const ALL: [SubstrateKind; 9] = [
+    pub const ALL: [SubstrateKind; 10] = [
         SubstrateKind::Smooth,
         SubstrateKind::DrawingPaper,
         SubstrateKind::WatercolorPaper,
@@ -37,6 +38,7 @@ impl SubstrateKind {
         SubstrateKind::Canvas,
         SubstrateKind::FineLinen,
         SubstrateKind::Panel,
+        SubstrateKind::JapanPaper,
     ];
 
     pub fn key(self) -> &'static str {
@@ -50,6 +52,7 @@ impl SubstrateKind {
             SubstrateKind::Canvas => "canvas",
             SubstrateKind::FineLinen => "fineLinen",
             SubstrateKind::Panel => "panel",
+            SubstrateKind::JapanPaper => "japanPaper",
         }
     }
 
@@ -64,6 +67,7 @@ impl SubstrateKind {
             SubstrateKind::Canvas => "Leinwand",
             SubstrateKind::FineLinen => "Feines Leinen",
             SubstrateKind::Panel => "Holztafel (grundiert)",
+            SubstrateKind::JapanPaper => "Japanpapier (Fasern)",
         }
     }
 
@@ -94,12 +98,14 @@ impl SubstrateKind {
                 0.5 * big + 0.3 * mid + 0.2 * fbm(x / 25.0, y / 25.0, 3, 38)
             }
             SubstrateKind::LaidPaper => {
+                // handgeschöpft: Rippung und Stege ungleichmäßig, nicht als Raster
                 let wobble = fbm(x / 40.0, y / 40.0, 2, 39) * 1.6;
-                let laid = 0.5 + 0.5 * ((y + wobble) * 2.0 * PI / 2.4).sin();
-                let cx = (x / 64.0).fract();
-                let chain = (-(cx - 0.5).powi(2) / 0.0006).exp();
+                let depth = 0.4 + 0.6 * fbm(x / 70.0, y / 23.0, 2, 48);
+                let laid = 0.5 + 0.5 * depth * ((y + wobble) * 2.0 * PI / 2.4).sin();
+                let cx = ((x + (fbm(y / 90.0, x / 300.0, 2, 49) - 0.5) * 14.0) / 64.0).fract();
+                let chain = (-(cx - 0.5).powi(2) / 0.0008).exp() * value(x / 64.0, y / 50.0, 50);
                 let fibers = fbm(x * 0.25, y * 0.7, 3, 40);
-                0.35 * laid + 0.2 * chain + 0.45 * fibers
+                0.38 * laid + 0.1 * chain + 0.52 * fibers
             }
             SubstrateKind::PastelPaper => {
                 let cell = 1.0 - worley(x / 3.4, y / 3.4, 0.25, 42).min(1.0);
@@ -111,6 +117,19 @@ impl SubstrateKind {
                 // grundierte Tafel: kaum Struktur, leichte Pinselspuren der Grundierung
                 0.6 * fbm(x * 0.06, y * 0.6, 3, 46) + 0.4 * fbm(x * 0.4, y * 0.4, 2, 47)
             }
+            SubstrateKind::JapanPaper => {
+                // lange Fasern in zufälligen Richtungen über einer wolkigen Dicke
+                let mut fib = 0.0f32;
+                for (k, a) in [0.35f32, 1.45, 2.55, 3.0].into_iter().enumerate() {
+                    let (sn, cs) = a.sin_cos();
+                    let u = x * cs + y * sn;
+                    let v = -x * sn + y * cs;
+                    let n = value(u / 26.0, v / 1.3, 51 + k as u32);
+                    fib = fib.max(smoothstep(0.62, 0.95, 1.0 - (2.0 * n - 1.0).abs()) * 0.9);
+                }
+                let cloud = fbm(x / 35.0, y / 35.0, 3, 55);
+                0.45 * fib + 0.35 * cloud + 0.2 * fbm(x * 0.5, y * 0.5, 2, 56)
+            }
         }
     }
 
@@ -120,7 +139,7 @@ impl SubstrateKind {
             SubstrateKind::Smooth | SubstrateKind::Panel => 0.35,
             SubstrateKind::DrawingPaper | SubstrateKind::LaidPaper => 0.45,
             SubstrateKind::PastelPaper | SubstrateKind::FineLinen => 0.7,
-            SubstrateKind::WatercolorPaper => 0.5,
+            SubstrateKind::WatercolorPaper | SubstrateKind::JapanPaper => 0.5,
             SubstrateKind::RoughPaper | SubstrateKind::Canvas => 1.2,
         }
     }

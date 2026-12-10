@@ -118,3 +118,6 @@ select { width: 100%; background: var(--panel-2); color: var(--text); border: 1p
 .mix-row .reset { background: none; border: 0; color: var(--accent-2); cursor: pointer; font-size: 12px; padding: 4px 0 0; }
 .style-card .desc { display: block; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 2px; }
 .style-card .text { min-width: 0; }
+.variant-row button { width: 100%; background: var(--panel-2); color: var(--text); border: 1px solid rgba(127,127,127,.3);
+  border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
+.variant-row button:hover { border-color: var(--accent); }

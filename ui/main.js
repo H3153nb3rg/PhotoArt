@@ -17,6 +17,8 @@ const state = {
   substrate: { kind: "", tone: "", custom: "#f5f0e3", relief: 60 },
   strength: 100,
   color: 0,
+  chaos: 0,
+  seed: 0,
   image: null, // Antwort von open_image
   mode: "slider",
   split: 50,
@@ -74,6 +76,8 @@ function settings() {
     strength: state.strength / 100,
     colorFidelity: state.color / 100,
     substrate: substrateSettings(),
+    chaos: state.chaos / 100,
+    seed: state.seed,
   };
 }
 
@@ -153,6 +157,7 @@ function updateShares(box) {
 function paramControl(layer, spec) {
   const wrap = document.createElement("label");
   wrap.className = "param";
+  wrap.dataset.key = spec.key;
   wrap.title = spec.hint;
   const head = document.createElement("span");
   const name = document.createElement("span");
@@ -171,6 +176,7 @@ function paramControl(layer, spec) {
     select.value = String(value);
     select.addEventListener("change", () => {
       layer.params[spec.key] = Number(select.value);
+      if (spec.key === "direction") syncAngle(wrap.parentElement, spec, Number(select.value));
       requestRender();
     });
     wrap.appendChild(select);
@@ -192,6 +198,12 @@ function paramControl(layer, spec) {
     wrap.appendChild(input);
   }
   return wrap;
+}
+
+// Der Winkelregler gilt nur für Strichführungen mit Winkel.
+function syncAngle(container, dirSpec, value) {
+  const angle = container?.querySelector('.param[data-key="angle"]');
+  if (angle) angle.classList.toggle("hidden", !dirSpec.options[value]?.includes("Winkel"));
 }
 
 function renderMixList() {
@@ -242,6 +254,8 @@ function renderMixList() {
       summary.textContent = `Regler (${def.params.length})`;
       details.appendChild(summary);
       for (const spec of def.params) details.appendChild(paramControl(layer, spec));
+      const dir = def.params.find((p) => p.key === "direction");
+      if (dir) syncAngle(details, dir, layer.params.direction ?? dir.default);
       const reset = document.createElement("button");
       reset.className = "reset";
       reset.textContent = "Auf Standard zurücksetzen";
@@ -569,6 +583,12 @@ async function init() {
   $("btn-export-tiff").addEventListener("click", () => exportImage("tiff"));
   bindSlider("strength", "out-strength", "strength");
   bindSlider("color", "out-color", "color");
+  bindSlider("chaos", "out-chaos", "chaos");
+  $("btn-variant").addEventListener("click", () => {
+    state.seed += 1;
+    $("out-seed").textContent = String(state.seed + 1);
+    requestRender();
+  });
   initSubstrateControls();
   initCompare();
   try {
