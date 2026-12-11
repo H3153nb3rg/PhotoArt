@@ -7,6 +7,7 @@
     <title>PhotoArt</title>
     <link rel="stylesheet" href="style.css" />
     <script src="main.js" defer></script>
+    <script src="ki.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -14,7 +15,7 @@
       <button id="btn-open" class="btn">Foto öffnen</button>
       <div class="spacer"></div>
       <div id="status" class="status" aria-live="polite"></div>
-      <span class="badge" title="Alle Bilder werden auf diesem Rechner verarbeitet">Lokal</span>
+      <span id="badge-backend" class="badge" title="Alle Bilder werden auf diesem Rechner verarbeitet">Lokal</span>
       <button id="btn-export-png" class="btn" disabled>Export PNG</button>
       <button id="btn-export-tiff" class="btn btn-primary" disabled>Export TIFF (16 Bit)</button>
     </header>
@@ -32,6 +33,10 @@
             <button data-mode="slider" class="active">Schieberegler</button>
             <button data-mode="side">Nebeneinander</button>
             <button data-mode="result">Nur Ergebnis</button>
+          </div>
+          <div id="ki-view" class="segmented hidden" role="tablist" aria-label="Ergebnis">
+            <button data-view="stufe1" class="active" title="Schnelle Filter (Stufe 1)">Stufe 1</button>
+            <button data-view="ki" title="KI-Ergebnis (Stufe 3)">KI</button>
           </div>
           <span class="hint">Leertaste halten zeigt das Original</span>
         </div>
@@ -76,6 +81,77 @@
           <span>Variante <output id="out-seed">1</output></span>
           <button id="btn-variant" title="Gleiche Einstellungen, andere Zufallsfolge der Striche">🎲 Neue Variante</button>
         </div>
+        <h3>KI-Veredelung <small class="hint">(Stufe 3, Prototyp)</small></h3>
+        <div class="ki-box">
+          <div id="ki-conn" class="ki-conn">Nicht verbunden</div>
+          <details id="ki-server" class="ki-server">
+            <summary>Render-Server</summary>
+            <label class="field">
+              <span>Adresse</span>
+              <input id="ki-url" type="text" spellcheck="false" placeholder="http://127.0.0.1:8765" />
+            </label>
+            <label class="field">
+              <span>Zugangsschlüssel <small class="hint">(nur bei Servern im Netz)</small></span>
+              <input id="ki-token" type="password" autocomplete="off" />
+            </label>
+            <button id="ki-connect" class="btn">Verbinden</button>
+          </details>
+          <div id="ki-controls" class="ki-controls disabled">
+            <label class="field">
+              <span>KI-Stil</span>
+              <select id="ki-style"></select>
+            </label>
+            <label class="field">
+              <span>Übermalen <output id="out-ki-strength"></output></span>
+              <input id="ki-strength" type="range" min="10" max="90" value="50" />
+              <small class="hint">Wenig: die Untermalung bleibt sichtbar. Viel: die KI malt freier.</small>
+            </label>
+            <label class="field">
+              <span>Formtreue <output id="out-ki-form"></output></span>
+              <input id="ki-form" type="range" min="0" max="120" value="60" />
+              <small class="hint">Wie eng die KI den Konturen des Fotos folgt.</small>
+            </label>
+            <label class="field">
+              <span>Bildidee <small class="hint">(optional, englisch)</small></span>
+              <input id="ki-prompt" type="text" placeholder="z. B. autumn evening light, foggy" />
+            </label>
+            <details class="ki-more">
+              <summary>Mehr</summary>
+              <label class="field">
+                <span>Grundlage</span>
+                <select id="ki-source">
+                  <option value="untermalung">Untermalung aus Stufe 1 (Malgrund, Palette, Pinselführung bleiben)</option>
+                  <option value="foto">Foto (KI malt alles selbst)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Schritte <output id="out-ki-steps"></output></span>
+                <input id="ki-steps" type="range" min="10" max="60" value="30" />
+              </label>
+              <label class="field">
+                <span>Bildgröße (lange Kante)</span>
+                <select id="ki-edge">
+                  <option value="896">896 px (schnell)</option>
+                  <option value="1024">1024 px</option>
+                  <option value="1152" selected>1152 px</option>
+                  <option value="1344">1344 px</option>
+                  <option value="1536">1536 px (langsam)</option>
+                </select>
+              </label>
+              <button id="ki-reset" class="btn btn-small">Werte des Rezepts</button>
+            </details>
+            <div class="ki-actions">
+              <button id="ki-run" class="btn btn-primary">✨ KI rendern</button>
+              <button id="ki-stop" class="btn hidden">Abbrechen</button>
+            </div>
+            <div id="ki-progress" class="ki-progress hidden"><div class="bar"></div><span class="label"></span></div>
+            <div class="ki-actions">
+              <button id="ki-blind" class="btn" disabled title="Stufe 1 und KI ohne Beschriftung vergleichen">Blindtest</button>
+              <button id="ki-export" class="btn" disabled title="KI-Ergebnis als PNG oder TIFF speichern">KI-Ergebnis speichern</button>
+            </div>
+            <div id="ki-tally" class="ki-tally"></div>
+          </div>
+        </div>
         <h3>Stile und Regler</h3>
         <div id="mix-list" class="mix-list"><p class="hint">Noch kein Stil gewählt.</p></div>
         <h3>Malgrund</h3>
@@ -99,5 +175,24 @@
         <dl id="info" class="info"></dl>
       </aside>
     </main>
+    <div id="blind" class="blind hidden" role="dialog" aria-modal="true" aria-label="Blindtest">
+      <div class="blind-head">
+        <strong>Blindtest</strong>
+        <span class="hint">Welches Bild ist das bessere Kunstwerk? Die Reihenfolge ist zufällig.</span>
+        <div class="spacer"></div>
+        <button id="blind-close" class="btn">Schließen</button>
+      </div>
+      <div class="blind-pair">
+        <figure><img id="blind-a" alt="Bild A" /><figcaption>A <span id="blind-a-tag"></span></figcaption></figure>
+        <figure><img id="blind-b" alt="Bild B" /><figcaption>B <span id="blind-b-tag"></span></figcaption></figure>
+      </div>
+      <div class="blind-actions">
+        <button class="btn btn-primary" data-vote="a">A ist besser</button>
+        <button class="btn" data-vote="gleich">Gleich gut</button>
+        <button class="btn btn-primary" data-vote="b">B ist besser</button>
+        <label class="check"><input id="blind-defect" type="checkbox" /> Ein Bild hat das Motiv entstellt (Gesicht, Hände, Form)</label>
+      </div>
+      <div id="blind-result" class="blind-result"></div>
+    </div>
   </body>
 </html>

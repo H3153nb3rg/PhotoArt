@@ -1,0 +1,90 @@
+{
+  "_comment": "KI-Rezepte der Render-Stufe 3 (Diffusion). Schlüssel = Stil-Schlüssel aus photoart-core. Prompts beschreiben Technik und Epoche, nie einzelne Künstler. focus = gehört zu den drei Stilen, die im KI-Prototyp gemessen werden.",
+  "defaults": {
+    "negative": "photo, photograph, photorealistic, 3d render, cgi, smooth plastic skin, text, letters, watermark, signature, frame, border, blurry, lowres, jpeg artifacts, deformed face, extra fingers",
+    "strength": 0.5,
+    "form": 0.6,
+    "guidance": 6.0,
+    "steps": 30
+  },
+  "styles": {
+    "impressionism": {
+      "focus": true,
+      "label": "Impressionismus",
+      "prompt": "impressionist oil painting en plein air, broken color, short visible dabs of pure pigment placed side by side, vibrating natural daylight, colored shadows in violet and blue, soft dissolving edges, thick paint on canvas, late 19th century French impressionism",
+      "strength": 0.55,
+      "form": 0.55
+    },
+    "expressionism": {
+      "focus": true,
+      "label": "Expressionismus",
+      "prompt": "german expressionist oil painting, bold gestural brushstrokes that follow the forms, raw unmixed complementary colors, emotional exaggerated color, dark contour lines, rough angular simplified shapes, visible canvas, paint streaks with two colors on one brush, early 20th century expressionism",
+      "strength": 0.6,
+      "form": 0.5,
+      "guidance": 6.5
+    },
+    "watercolor": {
+      "focus": true,
+      "label": "Aquarell",
+      "prompt": "transparent watercolor painting on cold-pressed cotton paper, wet-in-wet blooms and soft bleeding edges, pigment granulation, hard dried edges where washes end, white of the paper left as highlights, loose confident washes, delicate pencil underdrawing showing through",
+      "strength": 0.5,
+      "form": 0.6
+    },
+    "oil": {
+      "label": "Öl (pastos)",
+      "prompt": "thick impasto oil painting, heavy textured brushstrokes with ridges of paint catching the light, rich saturated colors mixed on canvas, visible bristle marks, painterly, gallery oil painting",
+      "strength": 0.5
+    },
+    "gouache": {
+      "label": "Gouache",
+      "prompt": "opaque gouache painting on paper, flat matte color areas, crisp layered shapes, subtle dry brush texture, mid-century illustration painting",
+      "strength": 0.5
+    },
+    "knife": {
+      "label": "Spachtel",
+      "prompt": "palette knife oil painting, broad flat slabs of thick paint, sharp scraped edges, layered impasto, bold abstracted planes of color on canvas",
+      "strength": 0.6,
+      "form": 0.45
+    },
+    "pastel": {
+      "label": "Pastell",
+      "prompt": "soft pastel painting on toned sanded paper, chalky powdery strokes, layered hatching, paper tooth visible between strokes, gentle blended transitions",
+      "strength": 0.5
+    },
+    "sumi": {
+      "label": "Tuschmalerei",
+      "prompt": "east asian ink wash painting, sumi-e, expressive black ink brushstrokes on rice paper, graded ink washes from deep black to pale grey, generous empty space, minimal elegant composition",
+      "strength": 0.6,
+      "form": 0.5
+    },
+    "postimpressionism": {
+      "label": "Postimpressionismus",
+      "prompt": "post-impressionist oil painting, rhythmic directional brushstrokes, swirling energetic texture, thick contour lines, intense contrasting colors, expressive structure, late 19th century",
+      "strength": 0.6,
+      "form": 0.5
+    },
+    "pointillism": {
+      "label": "Pointillismus",
+      "prompt": "pointillist painting made entirely of small distinct dots of pure color, optical color mixing, divisionism, luminous calm atmosphere, neo-impressionism",
+      "strength": 0.6
+    },
+    "fauvism": {
+      "label": "Fauvismus",
+      "prompt": "fauvist painting, wild non-naturalistic pure colors straight from the tube, flat bold color areas, loose energetic brushwork, simplified forms, early 20th century fauvism",
+      "strength": 0.6,
+      "form": 0.5
+    },
+    "cubism": {
+      "label": "Kubismus",
+      "prompt": "analytic cubist painting, form broken into faceted geometric planes, multiple viewpoints at once, muted ochre grey and brown palette, overlapping angular shapes, early 20th century cubism",
+      "strength": 0.7,
+      "form": 0.4
+    },
+    "oldMasters": {
+      "label": "Alte Meister",
+      "prompt": "old master oil painting, chiaroscuro, dramatic warm light from one side falling out of deep dark background, glazed layers, fine craquelure, baroque portrait painting, museum quality",
+      "strength": 0.5,
+      "form": 0.65
+    }
+  }
+}

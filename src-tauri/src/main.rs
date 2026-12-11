@@ -9,6 +9,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ki;
+
 use photoart_core::io::encode_jpeg;
 use photoart_core::{
     compose, find_style, load_image, render, save_image, ExportFormat, Image, RenderSettings,
@@ -42,9 +44,10 @@ struct Session {
 struct AppState {
     session: Mutex<Option<Session>>,
     next_id: AtomicU64,
+    ki: Mutex<Option<ki::KiRun>>,
 }
 
-type CmdResult<T> = Result<T, String>;
+pub(crate) type CmdResult<T> = Result<T, String>;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,7 +88,7 @@ struct Catalog {
     tones: Vec<ToneInfo>,
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> CmdResult<T> + Send + 'static,
 ) -> CmdResult<T> {
     tauri::async_runtime::spawn_blocking(f)
@@ -94,14 +97,14 @@ async fn blocking<T: Send + 'static>(
 }
 
 /// Momentaufnahme der geöffneten Bilder, damit nicht unter der Sperre gerechnet wird.
-struct Snapshot {
+pub(crate) struct Snapshot {
     id: u64,
     original: Arc<Image>,
     preview: Arc<Image>,
     thumb: Arc<Image>,
 }
 
-fn current(state: &AppState) -> CmdResult<Snapshot> {
+pub(crate) fn current(state: &AppState) -> CmdResult<Snapshot> {
     let guard = state.session.lock().map_err(|_| "Sperre defekt")?;
     let s = guard.as_ref().ok_or("Noch kein Bild geöffnet")?;
     Ok(Snapshot {
@@ -322,7 +325,16 @@ fn main() {
             original_preview,
             style_thumbnail,
             render_preview,
-            export_image
+            export_image,
+            ki::ki_connect,
+            ki::ki_start,
+            ki::ki_poll,
+            ki::ki_preview,
+            ki::ki_cancel,
+            ki::ki_image,
+            ki::ki_export,
+            ki::ki_vote,
+            ki::ki_votes
         ])
         .run(tauri::generate_context!())
         .expect("PhotoArt konnte nicht gestartet werden");

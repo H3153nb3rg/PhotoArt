@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Kommandozeile: wendet eine Stilmischung auf ein oder mehrere Fotos an.
 
+use photoart_core::io::encode_jpeg;
 use photoart_core::params::ParamKind;
 use photoart_core::{
-    find_style, load_image, render, save_image, ExportFormat, RenderSettings, StyleLayer,
-    SubstrateKind, SubstrateSettings, STYLES, TONES,
+    decode_image, find_style, load_image, render, save_image, ExportFormat, Image, RenderSettings,
+    StyleLayer, SubstrateKind, SubstrateSettings, STYLES, TONES,
 };
+use photoart_ki::{KiOptions, Source};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -28,6 +30,20 @@ Optionen:
       --seed ZAHL             Variante: andere Zufallsfolge (Standard 0)
   -f, --format png|png16|tiff Ausgabeformat (Standard png)
   -o, --out ORDNER            Zielordner (Standard: neben dem Original)
+  -O, --output DATEI          Genaue Zieldatei (nur bei einem Bild)
+      --settings DATEI.json   Alle Stufe-1-Einstellungen aus einer JSON-Datei (wie in der App)
+      --max-edge PX           Foto vorher auf diese lange Kante verkleinern
+
+KI-Stufe (Render-Server, siehe server/README.md):
+      --ki URL                Nach Stufe 1 mit dem Render-Server übermalen, z. B. http://127.0.0.1:8765
+      --ki-token TOKEN        Zugangsschlüssel (oder Umgebungsvariable PHOTOART_TOKEN)
+      --ki-style STIL         KI-Rezept (Standard: erster Stil der Mischung)
+      --ki-strength PROZENT   Übermalen 0–100 (Standard: aus dem Rezept)
+      --ki-form PROZENT       Formtreue 0–150 (Standard: aus dem Rezept)
+      --ki-steps N            Schritte (Standard: aus dem Rezept)
+      --ki-prompt TEXT        Zusatz zur Stilbeschreibung (englisch), z. B. \"autumn evening light\"
+      --ki-edge PX            Lange Kante des KI-Bilds (Standard 1152)
+      --ki-from-photo         Foto statt Stufe-1-Untermalung übermalen
   -l, --list                  Stile, Parameter, Malgründe und Papiertöne anzeigen
   -h, --help                  Diese Hilfe
 
@@ -38,7 +54,16 @@ struct Args {
     settings: RenderSettings,
     format: ExportFormat,
     out: Option<PathBuf>,
+    output: Option<PathBuf>,
+    max_edge: Option<usize>,
+    ki: Option<KiArgs>,
     files: Vec<PathBuf>,
+}
+
+struct KiArgs {
+    url: String,
+    token: Option<String>,
+    options: KiOptions,
 }
 
 fn parse_percent(v: &str, what: &str) -> Result<f32, String> {
@@ -61,6 +86,12 @@ fn parse_args() -> Result<Option<Args>, String> {
     let mut seed = 0u32;
     let mut format = ExportFormat::Png8;
     let mut out = None;
+    let mut output = None;
+    let mut max_edge = None;
+    let mut from_file: Option<RenderSettings> = None;
+    let mut ki_url: Option<String> = None;
+    let mut ki_token = std::env::var("PHOTOART_TOKEN").ok();
+    let mut ki = KiOptions::default();
     let mut files = Vec::new();
     let mut it = std::env::args().skip(1);
     while let Some(a) = it.next() {
@@ -117,6 +148,60 @@ fn parse_args() -> Result<Option<Args>, String> {
                 }
             }
             "-o" | "--out" => out = Some(PathBuf::from(value(&a)?)),
+            "-O" | "--output" => output = Some(PathBuf::from(value(&a)?)),
+            "--settings" => {
+                let path = value(&a)?;
+                let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+                let parsed: RenderSettings =
+                    serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))?;
+                for l in &parsed.layers {
+                    find_style(&l.style)
+                        .ok_or(format!("{path}: unbekannter Stil '{}'", l.style))?;
+                }
+                from_file = Some(parsed);
+            }
+            "--max-edge" => {
+                let v = value(&a)?;
+                max_edge = Some(
+                    v.parse::<usize>()
+                        .ok()
+                        .filter(|n| *n >= 16)
+                        .ok_or(format!("--max-edge: '{v}' ist keine Pixelzahl"))?,
+                );
+            }
+            "--ki" => ki_url = Some(value(&a)?),
+            "--ki-token" => ki_token = Some(value(&a)?),
+            "--ki-style" => {
+                let v = value(&a)?;
+                ki.style = find_style(&v)
+                    .ok_or(format!("Unbekannter Stil '{v}' (siehe --list)"))?
+                    .key
+                    .to_string();
+            }
+            "--ki-strength" => ki.strength = Some(parse_percent(&value(&a)?, "KI-Übermalen")?),
+            "--ki-form" => {
+                let v = value(&a)?;
+                let n: f32 = v
+                    .trim_end_matches('%')
+                    .parse()
+                    .map_err(|_| format!("Formtreue: '{v}' ist keine Zahl"))?;
+                ki.form = Some((n / 100.0).clamp(0.0, 1.5));
+            }
+            "--ki-steps" => {
+                let v = value(&a)?;
+                ki.steps = Some(
+                    v.parse()
+                        .map_err(|_| format!("KI-Schritte: '{v}' ist keine Zahl"))?,
+                );
+            }
+            "--ki-prompt" => ki.prompt_extra = value(&a)?,
+            "--ki-edge" => {
+                let v = value(&a)?;
+                ki.long_edge = v
+                    .parse()
+                    .map_err(|_| format!("--ki-edge: '{v}' ist keine Pixelzahl"))?;
+            }
+            "--ki-from-photo" => ki.source = Source::Foto,
             s if s.starts_with('-') && s.len() > 1 => {
                 return Err(format!("Unbekannte Option '{s}'"))
             }
@@ -125,6 +210,25 @@ fn parse_args() -> Result<Option<Args>, String> {
     }
     if files.is_empty() {
         return Err("Keine Bilder angegeben (siehe --help)".into());
+    }
+    if output.is_some() && files.len() > 1 {
+        return Err("--output geht nur mit einem Bild, sonst --out ORDNER".into());
+    }
+    let ki = ki_url.map(|url| KiArgs {
+        url,
+        token: ki_token,
+        options: ki,
+    });
+    if let Some(settings) = from_file {
+        return Ok(Some(Args {
+            settings,
+            format,
+            out,
+            output,
+            max_edge,
+            ki,
+            files,
+        }));
     }
     if layers.is_empty() {
         return Err("Mindestens ein Stil nötig, z. B. -s bleistift (siehe --list)".into());
@@ -144,6 +248,9 @@ fn parse_args() -> Result<Option<Args>, String> {
         settings,
         format,
         out,
+        output,
+        max_edge,
+        ki,
         files,
     }))
 }
@@ -153,6 +260,7 @@ fn target_path(
     out: Option<&Path>,
     settings: &RenderSettings,
     format: ExportFormat,
+    suffix: &str,
 ) -> PathBuf {
     let stem = input.file_stem().and_then(|s| s.to_str()).unwrap_or("bild");
     let styles: Vec<&str> = settings
@@ -170,7 +278,7 @@ fn target_path(
     } else {
         String::new()
     };
-    let name = format!("{stem}_{}{variant}.{ext}", styles.join("+"));
+    let name = format!("{stem}_{}{variant}{suffix}.{ext}", styles.join("+"));
     let dir = out
         .map(Path::to_path_buf)
         .or_else(|| input.parent().map(Path::to_path_buf))
@@ -252,6 +360,49 @@ fn print_list() {
     println!("\nPapiertöne (--tone): {} oder #rrggbb", tones.join(", "));
 }
 
+/// Stufe 1 als Untermalung in KI-Größe, dann Stufe 3 auf dem Render-Server.
+fn render_ki(
+    img: &Image,
+    settings: &RenderSettings,
+    k: &KiArgs,
+    client: &photoart_ki::Client,
+) -> Result<Image, String> {
+    let mut options = k.options.clone();
+    if options.style.is_empty() {
+        options.style = settings
+            .layers
+            .first()
+            .map(|l| l.style.clone())
+            .ok_or("Kein Stil für die KI-Stufe")?;
+    }
+    options.chaos = settings.chaos;
+    options.seed = settings.seed;
+    let small = img.fit_within(options.long_edge as usize);
+    let photo = encode_jpeg(&small, 95).map_err(|e| e.to_string())?;
+    let under = match options.source {
+        Source::Untermalung => {
+            Some(encode_jpeg(&render(&small, settings), 95).map_err(|e| e.to_string())?)
+        }
+        Source::Foto => None,
+    };
+    let (st, png) = client
+        .run(&options, &photo, under.as_deref(), |st| {
+            if st.steps > 0 {
+                eprint!("\r  KI: Schritt {}/{}   ", st.step, st.steps);
+            } else if let Some(p) = st.queue_position {
+                eprint!("\r  KI: wartet (Platz {p})   ");
+            }
+            false
+        })
+        .map_err(|e| e.to_string())?;
+    eprintln!(
+        "\r  KI: {} Schritte in {:.1} s     ",
+        st.steps,
+        st.elapsed_ms as f32 / 1000.0
+    );
+    decode_image(&png).map_err(|e| e.to_string())
+}
+
 fn main() -> ExitCode {
     let args = match parse_args() {
         Ok(Some(a)) => a,
@@ -267,14 +418,45 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
+    let client = match &args.ki {
+        Some(k) => match photoart_ki::Client::new(&k.url, k.token.as_deref()) {
+            Ok(c) => Some(c),
+            Err(e) => {
+                eprintln!("Fehler: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => None,
+    };
     let mut failed = 0;
     let total = args.files.len();
     for (n, file) in args.files.iter().enumerate() {
         let start = Instant::now();
-        let target = target_path(file, args.out.as_deref(), &args.settings, args.format);
+        let suffix = if args.ki.is_some() { "_ki" } else { "" };
+        let target = args.output.clone().unwrap_or_else(|| {
+            target_path(
+                file,
+                args.out.as_deref(),
+                &args.settings,
+                args.format,
+                suffix,
+            )
+        });
         let result = load_image(file)
-            .map(|img| render(&img, &args.settings))
-            .and_then(|img| save_image(&img, &target, args.format).map(|_| img));
+            .map_err(|e| e.to_string())
+            .map(|img| match args.max_edge {
+                Some(edge) => img.fit_within(edge),
+                None => img,
+            })
+            .and_then(|img| match (&args.ki, &client) {
+                (Some(k), Some(c)) => render_ki(&img, &args.settings, k, c),
+                _ => Ok(render(&img, &args.settings)),
+            })
+            .and_then(|img| {
+                save_image(&img, &target, args.format)
+                    .map(|_| img)
+                    .map_err(|e| e.to_string())
+            });
         match result {
             Ok(img) => println!(
                 "[{}/{total}] {} → {} ({}×{}, {:.2} s)",
