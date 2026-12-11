@@ -24,6 +24,8 @@ Optionen:
   -r, --relief PROZENT        Reliefstärke des Malgrunds (Standard 60)
   -t, --strength PROZENT      Stilstärke 0–100 (Standard 100)
   -c, --color PROZENT         Farbtreue zum Original 0–100 (Standard 0)
+  -x, --chaos PROZENT         Eigenwilligkeit: unregelmäßigere Hand 0–100 (Standard 0)
+      --seed ZAHL             Variante: andere Zufallsfolge (Standard 0)
   -f, --format png|png16|tiff Ausgabeformat (Standard png)
   -o, --out ORDNER            Zielordner (Standard: neben dem Original)
   -l, --list                  Stile, Parameter, Malgründe und Papiertöne anzeigen
@@ -55,6 +57,8 @@ fn parse_args() -> Result<Option<Args>, String> {
     let mut substrate = SubstrateSettings::default();
     let mut strength = 1.0;
     let mut color = 0.0;
+    let mut chaos = 0.0;
+    let mut seed = 0u32;
     let mut format = ExportFormat::Png8;
     let mut out = None;
     let mut files = Vec::new();
@@ -97,6 +101,13 @@ fn parse_args() -> Result<Option<Args>, String> {
             "-r" | "--relief" => substrate.relief = parse_percent(&value(&a)?, "Relief")?,
             "-t" | "--strength" => strength = parse_percent(&value(&a)?, "Stärke")?,
             "-c" | "--color" => color = parse_percent(&value(&a)?, "Farbtreue")?,
+            "-x" | "--chaos" => chaos = parse_percent(&value(&a)?, "Eigenwilligkeit")?,
+            "--seed" => {
+                let v = value(&a)?;
+                seed = v
+                    .parse()
+                    .map_err(|_| format!("Variante: '{v}' ist keine ganze Zahl ≥ 0"))?;
+            }
             "-f" | "--format" => {
                 format = match value(&a)?.to_lowercase().as_str() {
                     "png" => ExportFormat::Png8,
@@ -126,6 +137,8 @@ fn parse_args() -> Result<Option<Args>, String> {
         strength,
         color_fidelity: color,
         substrate,
+        chaos,
+        seed,
     };
     Ok(Some(Args {
         settings,
@@ -152,7 +165,12 @@ fn target_path(
     } else {
         "png"
     };
-    let name = format!("{stem}_{}.{ext}", styles.join("+"));
+    let variant = if settings.seed > 0 {
+        format!("_v{}", settings.seed)
+    } else {
+        String::new()
+    };
+    let name = format!("{stem}_{}{variant}.{ext}", styles.join("+"));
     let dir = out
         .map(Path::to_path_buf)
         .or_else(|| input.parent().map(Path::to_path_buf))

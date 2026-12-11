@@ -67,6 +67,15 @@
           <input id="color" type="range" min="0" max="100" value="0" />
           <small class="hint">Übernimmt die Farben des Originals, z. B. für Buntstift.</small>
         </label>
+        <label class="field">
+          <span>Eigenwilligkeit <output id="out-chaos">0 %</output></span>
+          <input id="chaos" type="range" min="0" max="100" value="0" />
+          <small class="hint">Unruhigere Hand: Formen leicht verzogen, freiere Striche und Farben.</small>
+        </label>
+        <div class="field variant-row">
+          <span>Variante <output id="out-seed">1</output></span>
+          <button id="btn-variant" title="Gleiche Einstellungen, andere Zufallsfolge der Striche">🎲 Neue Variante</button>
+        </div>
         <h3>Stile und Regler</h3>
         <div id="mix-list" class="mix-list"><p class="hint">Noch kein Stil gewählt.</p></div>
         <h3>Malgrund</h3>

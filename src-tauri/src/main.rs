@@ -246,10 +246,13 @@ async fn render_preview(
         let sub = preview_substrate(&state, id, &settings, &preview)?;
         let mut styled: Vec<(Arc<Image>, f32)> = Vec::new();
         for (def, layer) in settings.active_layers() {
+            let var = settings.variation();
             let key = format!(
-                "{}|{}",
+                "{}|{}|{}|{}",
                 def.key,
-                serde_json::to_string(&layer.params).unwrap_or_default()
+                serde_json::to_string(&layer.params).unwrap_or_default(),
+                var.chaos,
+                var.seed
             );
             let cached = state
                 .session
@@ -260,7 +263,7 @@ async fn render_preview(
             let img = match cached {
                 Some(img) => img,
                 None => {
-                    let img = Arc::new(def.apply(&preview, &layer.params, &sub));
+                    let img = Arc::new(def.apply(&preview, &layer.params, &sub, var));
                     if let Some(s) = state.session.lock().map_err(|_| "Sperre defekt")?.as_mut() {
                         if s.id == id {
                             if s.cache.len() >= CACHE_LIMIT {

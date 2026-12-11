@@ -6,10 +6,10 @@
 
 use super::kuwahara::kuwahara;
 use super::lines::edges;
-use super::{Ctx, SEED};
+use super::Ctx;
 use crate::blur::{gaussian, gaussian_rgb};
 use crate::buffer::{clamp3, luma, saturate, smoothstep, Image, Plane};
-use crate::color::{palette, PALETTES};
+use crate::color::PALETTES;
 use crate::noise::fbm;
 use crate::params::ParamSpec;
 
@@ -57,8 +57,8 @@ pub fn watercolor(ctx: &Ctx) -> Image {
     let (s, p) = (ctx.s, &ctx.p);
     let wet = p.pct("wet");
     let detail = p.pct("detail");
-    let pal = p.choice("palette");
-    let src = ctx.img.map_xy(|_, _, c| palette(c, pal));
+    let pal = ctx.palette();
+    let src = ctx.img.map_xy(|_, _, c| pal.apply(c));
     let simple = kuwahara(&src, ((3.0 + (1.0 - detail) * 10.0) * s).round() as usize);
     let simple = gaussian_rgb(&simple, (0.5 + wet * 2.5) * s);
     // Farbdichte je Kanal: wie viel Licht das Pigment schluckt
@@ -86,16 +86,16 @@ pub fn watercolor(ctx: &Ctx) -> Image {
         let i = y * w + x;
         let (nx, ny) = (x as f32 / s, y as f32 / s);
         // verlaufende Ränder: Abtastung leicht verschoben
-        let dx = (fbm(nx / 22.0, ny / 22.0, 3, SEED + 1) - 0.5) * 2.0 * amp;
-        let dy = (fbm(nx / 22.0, ny / 22.0, 3, SEED + 2) - 0.5) * 2.0 * amp;
+        let dx = (fbm(nx / 22.0, ny / 22.0, 3, ctx.seed(1)) - 0.5) * 2.0 * amp;
+        let dy = (fbm(nx / 22.0, ny / 22.0, 3, ctx.seed(2)) - 0.5) * 2.0 * amp;
         let d_detail = dens.sample(x as f32 + dx, y as f32 + dy);
         let d_broad = broad.sample(x as f32 + dx * 1.5, y as f32 + dy * 1.5);
         let mut d = [0, 1, 2]
             .map(|k| d_broad[k] * 0.55 + (d_detail[k] - d_broad[k] * 0.55).max(0.0) * 0.95);
         // ungleichmäßiger Farbauftrag
-        let flow = 0.78 + 0.44 * fbm(nx / 16.0, ny / 16.0, 4, SEED + 3);
+        let flow = 0.78 + 0.44 * fbm(nx / 16.0, ny / 16.0, 4, ctx.seed(3));
         // Wasserblüten (Blumenkohlränder) bei nasser Malweise
-        let bloom_n = fbm(nx / 35.0, ny / 35.0, 4, SEED + 4);
+        let bloom_n = fbm(nx / 35.0, ny / 35.0, 4, ctx.seed(4));
         let bloom = wet
             * 0.35
             * smoothstep(0.03, 0.0, (bloom_n - 0.55).abs())
@@ -111,7 +111,7 @@ pub fn watercolor(ctx: &Ctx) -> Image {
             * smoothstep(
                 0.72,
                 0.9,
-                lum + (fbm(nx / 12.0, ny / 12.0, 3, SEED + 5) - 0.5) * 0.15,
+                lum + (fbm(nx / 12.0, ny / 12.0, 3, ctx.seed(5)) - 0.5) * 0.15,
             );
         let k = flow * g * (1.0 + edge + bloom) * (1.0 - reserve);
         d = d.map(|v| (v * k).clamp(0.0, 0.88));

@@ -3,6 +3,7 @@
 //! Farbtreue und Stilstärke anwenden.
 
 use crate::buffer::{clamp3, lerp, luma, Image};
+use crate::filters::Variation;
 use crate::params::ParamValues;
 use crate::style::{find, StyleDef};
 use crate::substrate::{Substrate, SubstrateKind};
@@ -65,6 +66,12 @@ pub struct RenderSettings {
     pub color_fidelity: f32,
     #[serde(default)]
     pub substrate: SubstrateSettings,
+    /// Eigenwilligkeit 0..1: unregelmäßigere Hand, verzogene Formen, freiere Striche.
+    #[serde(default)]
+    pub chaos: f32,
+    /// Variante: andere Zufallsfolge bei sonst gleichen Einstellungen.
+    #[serde(default)]
+    pub seed: u32,
 }
 
 impl RenderSettings {
@@ -76,7 +83,13 @@ impl RenderSettings {
             strength: 1.0,
             color_fidelity: 0.0,
             substrate: SubstrateSettings::default(),
+            chaos: 0.0,
+            seed: 0,
         }
+    }
+
+    pub fn variation(&self) -> Variation {
+        Variation::new(self.chaos, self.seed)
     }
 
     /// Bekannte Stile mit Gewicht > 0, höchstens drei, ohne Doppelte.
@@ -166,7 +179,12 @@ pub fn render(original: &Image, settings: &RenderSettings) -> Image {
     let sub = settings.make_substrate(original.width, original.height);
     let outputs: Vec<(Image, f32)> = layers
         .iter()
-        .map(|(def, l)| (def.apply(original, &l.params, &sub), l.weight))
+        .map(|(def, l)| {
+            (
+                def.apply(original, &l.params, &sub, settings.variation()),
+                l.weight,
+            )
+        })
         .collect();
     let refs: Vec<(&Image, f32)> = outputs.iter().map(|(i, w)| (i, *w)).collect();
     compose(original, &refs, settings)
@@ -214,6 +232,21 @@ mod tests {
     }
 
     #[test]
+    fn variation_is_reproducible_and_changes_strokes() {
+        let img = test_image(120, 80);
+        let mut st = RenderSettings::single("expressionism");
+        let a = render(&img, &st);
+        assert_eq!(a, render(&img, &st), "gleiche Einstellungen, gleiches Bild");
+        st.seed = 5;
+        let b = render(&img, &st);
+        assert_ne!(a, b, "andere Variante, andere Striche");
+        st.chaos = 0.8;
+        let c = render(&img, &st);
+        assert_ne!(b, c, "Eigenwilligkeit wirkt");
+        assert!(c.data.iter().flatten().all(|v| (0.0..=1.0).contains(v)));
+    }
+
+    #[test]
     fn every_param_extreme_is_valid() {
         use crate::params::ParamKind;
         let img = test_image(80, 60);
@@ -227,7 +260,7 @@ mod tests {
                     let mut values = ParamValues::new();
                     values.insert(spec.key.to_string(), v);
                     let sub = Substrate::new(def.substrate, def.tone_color(), 1.0, 80, 60);
-                    let out = def.apply(&img, &values, &sub);
+                    let out = def.apply(&img, &values, &sub, Variation::default());
                     assert!(
                         out.data
                             .iter()
@@ -274,12 +307,13 @@ mod tests {
             StyleLayer::new("comic", 1.0),
         ];
         let sub = s.make_substrate(40, 30);
-        let a = find("pencil")
-            .unwrap()
-            .apply(&img, &ParamValues::new(), &sub);
+        let a =
+            find("pencil")
+                .unwrap()
+                .apply(&img, &ParamValues::new(), &sub, Variation::default());
         let b = find("comic")
             .unwrap()
-            .apply(&img, &ParamValues::new(), &sub);
+            .apply(&img, &ParamValues::new(), &sub, Variation::default());
         let m = render(&img, &s);
         for i in 0..img.data.len() {
             for c in 0..3 {

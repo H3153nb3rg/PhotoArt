@@ -3,11 +3,12 @@
 
 use super::kuwahara::kuwahara;
 use super::lines::{edges, xdog};
-use super::{Ctx, SEED};
+use super::painting::{p_direction, P_ANGLE};
+use super::Ctx;
 use crate::blur::{gaussian, gaussian_rgb};
 use crate::buffer::{clamp3, lerp3, luma, saturate, smoothstep, Image};
-use crate::color::{palette, PALETTES};
-use crate::field::{lic, Field};
+use crate::color::PALETTES;
+use crate::field::lic;
 use crate::noise::fbm;
 use crate::params::ParamSpec;
 use crate::substrate::tooth;
@@ -42,7 +43,7 @@ pub const COMIC_PARAMS: &[ParamSpec] = &[
 
 pub fn comic(ctx: &Ctx) -> Image {
     let (s, p) = (ctx.s, &ctx.p);
-    let pal = p.choice("palette");
+    let pal = ctx.palette();
     let flat = kuwahara(ctx.img, (8.0 * s).round() as usize);
     let flat = gaussian_rgb(&flat, 1.0 * s);
     let tone = gaussian(&flat.luma(), 2.5 * s);
@@ -62,7 +63,7 @@ pub fn comic(ctx: &Ctx) -> Image {
         let t = tone.data[i] * levels;
         let f = t.floor();
         let q = ((f + smoothstep(0.4, 0.6, t - f)) / levels).clamp(0.08, 1.0);
-        let base = saturate(palette(c, pal), 1.2 + intensity * 0.6);
+        let base = saturate(pal.apply(c), 1.2 + intensity * 0.6);
         let mut out = base.map(|v| v * (0.35 + 0.65 * q / l.max(0.05)).min(2.5) * 0.88);
         if dots > 0.0 {
             let shade = smoothstep(0.55, 0.15, tone.data[i]) * dots;
@@ -99,13 +100,19 @@ pub const WOODCUT_PARAMS: &[ParamSpec] = &[
         0,
         "Druckfarben",
     ),
+    p_direction(0),
+    P_ANGLE,
 ];
 
 pub fn woodcut(ctx: &Ctx) -> Image {
     let (s, p) = (ctx.s, &ctx.p);
     let l = gaussian(&ctx.img.luma(), 1.2 * s);
-    let field = Field::from_image(ctx.img, 2.5, 10.0, 0.3);
-    let gouge_tex = lic(&field, s, 14.0, 2.2, SEED + 300);
+    // Schnittrichtung mit etwas Unruhe, damit ruhige Flächen keine
+    // gleichmäßigen Spalten bekommen
+    let field = ctx
+        .field(ctx.direction(), 2.5, 10.0)
+        .wobbled(0.45, s, ctx.seed(302));
+    let gouge_tex = lic(&field, s, 14.0, 2.2, ctx.seed(300));
     let lines = xdog(
         &gaussian(&ctx.img.luma(), 0.8 * s),
         1.4 * s,
@@ -131,19 +138,25 @@ pub fn woodcut(ctx: &Ctx) -> Image {
         let v = (1.0 - l.data[i]) + (gouge_tex.data[i] - 0.5) * gouge * 0.9;
         let mut ink = smoothstep(1.0 - thr - 0.04, 1.0 - thr + 0.04, v).max(1.0 - lines.data[i]);
         // Maserung und ungleichmäßiger Farbauftrag
-        let wood = fbm(nx * 0.05, ny * 0.9, 3, SEED + 301);
-        ink *= 1.0 - grain * 0.35 * smoothstep(0.55, 0.8, wood);
+        // Maserung: gewellte Jahresringe mit Ästen statt gerader Streifen
+        let bend = (fbm(nx / 160.0, ny / 160.0, 3, ctx.seed(303)) - 0.5) * 60.0;
+        let knot = (fbm(nx / 45.0, ny / 45.0, 2, ctx.seed(304)) - 0.5) * 14.0;
+        let ring =
+            ((ny + bend + knot) / 2.6 + fbm(nx / 30.0, ny / 4.0, 2, ctx.seed(301)) * 3.0).sin();
+        let fade = smoothstep(0.35, 0.7, fbm(nx / 60.0, ny / 25.0, 2, ctx.seed(305)));
+        let wood = smoothstep(0.55, 0.95, ring) * fade;
+        ink *= 1.0 - grain * 0.3 * wood;
         let ink = tooth(ink, ctx.sub.h(i), 0.35);
         let mut paper = ctx.sub.paper(x, y);
         if colors == 2 {
-            let c = saturate(tint.data[i], 1.3);
+            let c = clamp3(saturate(tint.data[i], 1.3));
             paper = lerp3(
                 paper,
                 [paper[0] * c[0], paper[1] * c[1], paper[2] * c[2]],
                 0.75,
             );
         }
-        lerp3(paper, inkc, ink)
+        clamp3(lerp3(paper, inkc, ink))
     })
 }
 
@@ -160,14 +173,14 @@ pub fn popart(ctx: &Ctx) -> Image {
     let (s, p) = (ctx.s, &ctx.p);
     let cell = 2.5 + p.pct("cell") * 6.0;
     let levels = 2.0 + (1.0 - p.pct("levels")) * 4.0;
-    let pal = p.choice("palette");
+    let pal = ctx.palette();
     let flat = gaussian_rgb(&kuwahara(ctx.img, (6.0 * s).round() as usize), 1.0 * s);
     let lines = edges(&gaussian(&ctx.img.luma(), 1.0 * s), 1.6 * s, 16.0);
     let cw = p.pct("contour");
     let w = ctx.img.width;
     flat.map_xy(|x, y, c| {
         let i = y * w + x;
-        let c = saturate(palette(c, pal), 1.7);
+        let c = saturate(pal.apply(c), 1.7);
         let c = clamp3(c).map(|v| (v * levels).round() / levels);
         let (nx, ny) = (x as f32 / s, y as f32 / s);
         // Druck in Cyan, Magenta, Gelb mit gedrehten Rastern

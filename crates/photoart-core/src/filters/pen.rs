@@ -3,7 +3,7 @@
 //! Kreuzschraffur.
 
 use super::lines::{hatch_lines, xdog};
-use super::{Ctx, SEED};
+use super::Ctx;
 use crate::blur::gaussian;
 use crate::buffer::{lerp3, smoothstep, Image};
 use crate::noise::fbm;
@@ -62,7 +62,7 @@ pub fn ink(ctx: &Ctx) -> Image {
         let dark = smoothstep(0.75, 0.2, t);
         let mut cov = 1.0 - lines.data[i];
         if hatch > 0.0 {
-            let h1 = hatch_lines(nx, ny, -0.75, 3.2, dark * hatch, s, SEED);
+            let h1 = hatch_lines(nx, ny, -0.75, 3.2, dark * hatch, s, ctx.seed(0));
             let h2 = hatch_lines(
                 nx,
                 ny,
@@ -70,14 +70,14 @@ pub fn ink(ctx: &Ctx) -> Image {
                 3.6,
                 ((dark - 0.5) * 2.0).max(0.0) * hatch,
                 s,
-                SEED + 1,
+                ctx.seed(1),
             );
             cov = cov.max(h1).max(h2);
         }
         let paper = ctx.sub.paper(x, y);
         // Lavierung: wässrige Tusche in zwei Stufen, mit Rand
         let wv = (smoothstep(0.72, 0.6, t) * 0.5 + smoothstep(0.42, 0.3, t) * 0.5) * wash;
-        let wv = wv * (0.8 + 0.4 * fbm(nx / 20.0, ny / 20.0, 3, SEED + 2));
+        let wv = wv * (0.8 + 0.4 * fbm(nx / 20.0, ny / 20.0, 3, ctx.seed(2)));
         let washed = lerp3(paper, lerp3(paper, inkc, 0.55), wv);
         let cov = tooth(cov.clamp(0.0, 1.0), ctx.sub.h(i), 0.25);
         lerp3(washed, inkc, cov)
@@ -138,7 +138,7 @@ pub fn etching(ctx: &Ctx) -> Image {
                 spacing * (1.0 + k as f32 * 0.12),
                 dk,
                 s,
-                SEED + 40 + k as u32,
+                ctx.seed(40 + k as u32),
             ));
         }
         cov = cov.max((1.0 - edges.data[i]) * cw);

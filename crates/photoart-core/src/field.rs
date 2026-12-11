@@ -4,8 +4,53 @@
 
 use crate::blur::gaussian;
 use crate::buffer::{Image, Plane};
-use crate::noise::value;
+use crate::noise::{fbm, value};
 use rayon::prelude::*;
+use std::f32::consts::{FRAC_PI_4, PI};
+
+/// Strich- bzw. Pinselführung.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum Direction {
+    /// Folgt den Konturen des Motivs
+    Form,
+    /// Überall derselbe Winkel (Grad, gegen den Uhrzeigersinn, 0 = waagrecht)
+    Fixed(f32),
+    /// Folgt der Form, in ruhigen Flächen und schwach auch sonst zum Winkel geneigt
+    FormAngle(f32),
+    /// Kreise um die Bildmitte
+    Circular,
+    /// Strahlen aus der Bildmitte
+    Radial,
+    /// Große, fließende Wirbel
+    Swirl,
+    /// Kleinteilig wechselnde Richtungen
+    Chaotic,
+}
+
+/// Auswahl für Malstile (Index = [`Direction::from_choice`]).
+pub const DIRECTIONS: &[&str] = &[
+    "Folgt der Form",
+    "Fester Winkel",
+    "Form + Winkel",
+    "Kreisend",
+    "Strahlenförmig",
+    "Wirbel",
+    "Chaotisch",
+];
+
+impl Direction {
+    pub fn from_choice(choice: usize, angle_deg: f32) -> Direction {
+        match choice {
+            1 => Direction::Fixed(angle_deg),
+            2 => Direction::FormAngle(angle_deg),
+            3 => Direction::Circular,
+            4 => Direction::Radial,
+            5 => Direction::Swirl,
+            6 => Direction::Chaotic,
+            _ => Direction::Form,
+        }
+    }
+}
 
 /// Einheitsvektoren entlang der Konturen und deren Ausprägung (0..1).
 #[derive(Clone, Debug)]
@@ -84,6 +129,101 @@ impl Field {
             height: h,
             dir,
             coherence,
+        }
+    }
+
+    /// Richtungsfeld nach gewählter Strichführung. `wobble` (0..1) dreht die
+    /// Richtungen zusätzlich großräumig zufällig, `seed` wählt die Variante.
+    pub fn directed(
+        img: &Image,
+        dir: Direction,
+        sigma: f32,
+        rho: f32,
+        wobble: f32,
+        seed: u32,
+    ) -> Field {
+        let (w, h) = (img.width, img.height);
+        let s = img.scale();
+        let (cx, cy) = (w as f32 * 0.5, h as f32 * 0.5);
+        // Bildwinkel (gegen den Uhrzeigersinn) → Feldwinkel (y nach unten)
+        let rad = |deg: f32| -deg.to_radians();
+        let mut field = match dir {
+            Direction::Form => Field::from_image(img, sigma, rho, -FRAC_PI_4),
+            Direction::FormAngle(a) => {
+                let f = Field::from_image(img, sigma, rho, rad(a));
+                f.bent_towards(rad(a), 0.35)
+            }
+            Direction::Fixed(a) => Field::constant(w, h, rad(a)),
+            _ => {
+                let dirs = (0..w * h)
+                    .into_par_iter()
+                    .map(|i| {
+                        let (x, y) = ((i % w) as f32, (i / w) as f32);
+                        let (dx, dy) = (x - cx, y - cy);
+                        let ang = match dir {
+                            Direction::Circular => dy.atan2(dx) + PI * 0.5,
+                            Direction::Radial => dy.atan2(dx),
+                            Direction::Swirl => {
+                                (fbm(x / s / 220.0, y / s / 220.0, 3, seed) - 0.5) * 4.0 * PI
+                            }
+                            _ => (value(x / s / 28.0, y / s / 28.0, seed) - 0.5) * 4.0 * PI,
+                        };
+                        [ang.cos(), ang.sin()]
+                    })
+                    .collect();
+                Field {
+                    width: w,
+                    height: h,
+                    dir: dirs,
+                    coherence: vec![0.5; w * h],
+                }
+            }
+        };
+        if wobble > 0.0 {
+            field = field.wobbled(wobble, s, seed ^ 0x9e37);
+        }
+        field
+    }
+
+    /// Neigt alle Richtungen um den Anteil `k` (0..1) zum Winkel `angle`.
+    pub fn bent_towards(&self, angle: f32, k: f32) -> Field {
+        let (fc, fs) = ((2.0 * angle).cos(), (2.0 * angle).sin());
+        let dir = self
+            .dir
+            .par_iter()
+            .zip(&self.coherence)
+            .map(|(d, &coh)| {
+                let a2 = 2.0 * d[1].atan2(d[0]);
+                let kk = k * (1.0 - coh * 0.5);
+                let vx = a2.cos() * (1.0 - kk) + fc * kk;
+                let vy = a2.sin() * (1.0 - kk) + fs * kk;
+                let a = 0.5 * vy.atan2(vx);
+                [a.cos(), a.sin()]
+            })
+            .collect();
+        Field {
+            dir,
+            ..self.clone()
+        }
+    }
+
+    /// Großräumige, zufällige Verdrehung um bis zu ±`amount`·70°.
+    pub fn wobbled(&self, amount: f32, s: f32, seed: u32) -> Field {
+        let w = self.width;
+        let dir = self
+            .dir
+            .par_iter()
+            .enumerate()
+            .map(|(i, d)| {
+                let (x, y) = ((i % w) as f32 / s, (i / w) as f32 / s);
+                let r = (fbm(x / 70.0, y / 70.0, 3, seed) - 0.5) * 2.4 * amount;
+                let (sn, cs) = r.sin_cos();
+                [d[0] * cs - d[1] * sn, d[0] * sn + d[1] * cs]
+            })
+            .collect();
+        Field {
+            dir,
+            ..self.clone()
         }
     }
 
@@ -173,4 +313,30 @@ pub fn normalize(p: &mut Plane, sd: f32) {
     p.data
         .par_iter_mut()
         .for_each(|v| *v = (0.5 + (*v - mean) * k).clamp(0.0, 1.0));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directions_point_where_expected() {
+        let img = Image::new(100, 80, [0.5; 3]);
+        let f = Field::directed(&img, Direction::Fixed(90.0), 1.0, 2.0, 0.0, 1);
+        let d = f.at(10.0, 10.0);
+        assert!(d[0].abs() < 1e-4 && (d[1] + 1.0).abs() < 1e-4, "{d:?}");
+        let f = Field::directed(&img, Direction::Radial, 1.0, 2.0, 0.0, 1);
+        let d = f.at(90.0, 40.0);
+        assert!(d[0] > 0.99, "{d:?}");
+        let f = Field::directed(&img, Direction::Circular, 1.0, 2.0, 0.0, 1);
+        let d = f.at(90.0, 40.0);
+        assert!(d[1].abs() > 0.99, "{d:?}");
+        for dir in (0..DIRECTIONS.len()).map(|c| Direction::from_choice(c, 30.0)) {
+            let f = Field::directed(&img, dir, 1.0, 2.0, 0.7, 3);
+            assert!(f
+                .dir
+                .iter()
+                .all(|d| ((d[0] * d[0] + d[1] * d[1]) - 1.0).abs() < 1e-3));
+        }
+    }
 }
