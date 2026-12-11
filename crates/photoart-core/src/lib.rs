@@ -20,7 +20,7 @@ pub mod style;
 pub mod substrate;
 
 pub use buffer::{Image, Plane};
-pub use io::{load_image, save_image, ExportFormat};
+pub use io::{decode_image, load_image, save_image, ExportFormat};
 pub use params::{ParamSpec, ParamValues};
 pub use render::{compose, render, RenderSettings, StyleLayer, SubstrateSettings};
 pub use style::{find as find_style, StyleDef, STYLES};

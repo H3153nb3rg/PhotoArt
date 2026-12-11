@@ -17,6 +17,14 @@ pub fn load_image(path: impl AsRef<Path>) -> ImageResult<Image> {
     Ok(Image::from_dynamic(&img))
 }
 
+/// Dekodiert ein Bild aus dem Speicher (z. B. das PNG vom Render-Server).
+pub fn decode_image(bytes: &[u8]) -> ImageResult<Image> {
+    let img = ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()?
+        .decode()?;
+    Ok(Image::from_dynamic(&img))
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ExportFormat {
     /// PNG, 8 Bit je Kanal
@@ -85,6 +93,8 @@ mod tests {
             Some(ExportFormat::Tiff16)
         );
         assert_eq!(ExportFormat::from_path("x.jpg"), None);
+        let jpg = encode_jpeg(&img, 95).unwrap();
+        assert_eq!(decode_image(&jpg).unwrap().width, 5);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

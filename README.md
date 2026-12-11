@@ -5,9 +5,11 @@ Open-Source-Desktop-App, die Fotos lokal in Zeichnungen und Malereien verwandelt
 - Konzept: [docs/konzept.md](docs/konzept.md)
 - Lizenz: [GPL-3.0](LICENSE)
 
-## Stand: Prototyp 0.3
+## Stand: Prototyp 0.4 (KI-Prototyp)
 
-Alles läuft lokal und ohne KI (Render-Stufe 1 aus dem Konzept).
+Neu in 0.4: **KI-Veredelung** (Render-Stufe 3). Ein Render-Server übermalt die Stufe-1-Untermalung mit Stable Diffusion XL, geführt von den Konturen des Fotos. Lokal mit NVIDIA-GPU oder in der Cloud, derselbe Server. Fokus-Stile für die Messung: Impressionismus, Expressionismus, Aquarell. Mit Blindtest Stufe 1 gegen KI direkt in der App. Details: [docs/ki-prototyp.md](docs/ki-prototyp.md), Server: [server/README.md](server/README.md).
+
+Stufe 1 läuft weiter komplett lokal und ohne KI:
 
 - Foto öffnen (Dialog, Drag-and-Drop oder als Startargument), EXIF-Drehung wird beachtet
 - **22 Stile** in vier Gruppen, jeder mit eigenen Reglern (siehe unten)
@@ -31,7 +33,7 @@ Alles läuft lokal und ohne KI (Render-Stufe 1 aus dem Konzept).
 
 Stile sind nach Techniken und Epochen benannt, nicht nach einzelnen Künstlern.
 
-Noch nicht enthalten: KI-Stile (ONNX, Diffusion), Cloud-Backend, Masken, Zoom, Verlauf, Projektdateien, Farbprofil-Übernahme beim Export, eigene Presets.
+Noch nicht enthalten: Stufe 2 (ONNX-Stiltransfer), Diffusion ohne Python, Masken, Zoom, Verlauf, Projektdateien, Farbprofil-Übernahme beim Export, eigene Presets.
 
 ## Unter Windows bauen und starten
 
@@ -72,7 +74,10 @@ cargo run --release -p photoart-cli -- --list
 cargo run --release -p photoart-cli -- -s oil -p impasto=85 -p palette=Erdtöne -u canvas -o ausgabe foto.jpg
 cargo run --release -p photoart-cli -- -s expressionismus -p direction=Wirbel -p palette="Harmonie: komplementär" -x 40 --seed 2 foto.jpg
 cargo run --release -p photoart-cli -- -s aquarell:60 -s tusche:40 -t 80 -f tiff -o ausgabe C:\Fotos\*.jpg
+cargo run --release -p photoart-cli -- -s impressionism --ki http://127.0.0.1:8765 --ki-strength 55 -o ausgabe C:\Fotos\*.jpg
 ```
+
+Mit `--ki` geht jedes Bild nach Stufe 1 an den Render-Server (siehe `--help` für alle `--ki-…`-Optionen).
 
 | Option | Bedeutung |
 |---|---|

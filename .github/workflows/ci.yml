@@ -32,6 +32,17 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  server:
+    name: Render-Server (Python, Testmodus)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "./server[test]"
+      - run: python -m pytest -q server/tests
+
   windows:
     name: Windows-Installer
     runs-on: windows-latest

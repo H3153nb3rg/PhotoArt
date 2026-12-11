@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Render-Server mit NVIDIA-GPU starten:   docker compose -f docker/compose.yaml up --build
+# Ohne GPU zum Ausprobieren (Testmodus):  PHOTOART_BACKEND=fake docker compose -f docker/compose.yaml up --build
+services:
+  render:
+    build:
+      context: ..
+      dockerfile: docker/render-server.Dockerfile
+    image: photoart-render
+    ports:
+      # nur auf diesem Rechner erreichbar; für andere Rechner "8765:8765" und PHOTOART_TOKEN setzen
+      - "127.0.0.1:8765:8765"
+    environment:
+      PHOTOART_BACKEND: ${PHOTOART_BACKEND:-diffusion}
+      PHOTOART_TOKEN: ${PHOTOART_TOKEN:-}
+      PHOTOART_OFFLOAD: ${PHOTOART_OFFLOAD:-auto}
+    volumes:
+      - photoart-models:/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+volumes:
+  photoart-models:

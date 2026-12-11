@@ -378,6 +378,7 @@ async function openPath(path) {
     $("btn-export-png").disabled = false;
     $("btn-export-tiff").disabled = false;
     if (state.layers.length === 0) state.layers.push(newLayer("watercolor"));
+    window.kiOnOpen?.();
     renderStyleList();
     renderMixList();
     renderSubstrateControls();
@@ -438,6 +439,7 @@ async function requestRender() {
       replaceUrl("after", url);
       $("img-after").src = url;
       renderInfo(Math.round(performance.now() - t0));
+      window.kiOnStage1?.();
     } while (state.pending);
   } catch (err) {
     await showError(err);
@@ -451,6 +453,7 @@ async function requestRender() {
 
 async function exportImage(ext) {
   if (!state.image) return;
+  if (window.kiShowing?.()) return window.kiExport(ext);
   if (state.layers.length === 0) {
     setStatus("Bitte zuerst einen Stil wählen.", true);
     return;
