@@ -1,6 +1,6 @@
 # KI-Prototyp (Phase 1b): Diffusion-Stufe
 
-Stand 11.12.2026, Prototyp 0.4. Ergänzt das [Konzept](konzept.md), Abschnitt „Nächste Konzeptschritte → KI-Prototyp“.
+Stand 11.12.2026, Prototyp 0.4. Ergänzt das [Konzept](konzept.md), Roadmap-Phase 1b.
 
 ## Ziel
 
