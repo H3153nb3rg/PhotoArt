@@ -1,6 +1,6 @@
 # Konzept: Foto-zu-Kunst Desktop-App
 
-> Stand: 10.12.2026 · Quelle: Konzept-Dokument in Claude Docs. Diese Datei ist die eingecheckte Fassung des abgestimmten Konzepts.
+> Stand: 11.12.2026 (Prototyp 0.3 abgenommen) · Diese Datei ist die maßgebliche Fassung des Konzepts. Die frühere Fassung in Claude Docs wird nicht mehr gepflegt.
 
 ## Zusammenfassung und Ziele
 
@@ -9,7 +9,8 @@ Die App ist ein Open-Source-Projekt und verwandelt ein Foto lokal auf dem eigene
 **Ziele**
 
 - Ein Foto in unter 1 Sekunde als Vorschau und in unter 30 Sekunden in Endqualität stilisieren (auf einer Mittelklasse-GPU).
-- Mindestens 10 mitgelieferte Stile zum Start, z. B. Bleistift, Kohle, Tusche, Aquarell, Öl, Gouache, Pastell, Comic, Holzschnitt, Pop-Art.
+- Mindestens 10 mitgelieferte Stile zum Start. Der Prototyp 0.3 hat bereits 22 Stile in vier Gruppen, Schwerpunkt Malerei und Kunstrichtungen.
+- Glaubwürdige Malerei: Malgrund, Pinselführung und Farbverhalten wirken sichtbar zusammen, statt nur einen Filter über das Foto zu legen.
 - Jeder Stil hat einen Stärke-Regler von 0 bis 100 %, zwei bis drei Stile lassen sich gewichtet mischen.
 - Vergleich per Schieberegler, Nebeneinander oder Umschalten, mit synchronem Zoom.
 - Hochwertige Ergebnisse vollständig lokal und offline. Ein Cloud-Modus ist optional, etwa für Rechner ohne GPU.
@@ -23,14 +24,32 @@ Die Eckpunkte sind festgelegt: Open Source unter GPL-3.0, plattformunabhängig m
 | Thema | Entscheidung | Noch offen |
 | --- | --- | --- |
 | Plattformen | Plattformunabhängig, Windows hat Vorrang, Linux und macOS folgen aus derselben Codebasis | Ab welcher Phase offizielle Linux- und macOS-Builds? |
-| KI-Ausführung | Beides: lokal als Standard, Cloud als optionales Backend | Welche Cloud-Anbieter oder eigener Server? |
-| Projektform | Open Source | Code-Lizenz: GPL-3.0 (entschieden) |
+| KI-Ausführung | Beides: lokal als Standard, Cloud als optionales Backend | Anbieter: Vorschlag siehe „Nächste Konzeptschritte“ |
+| Projektform | Open Source unter GPL-3.0 | – |
 | Qualität | Schnelle Filter und KI-Qualitätsmodus, Schwerpunkt auf hochwertigen lokalen Verfahren | – |
 | Eigene Stile | In der 2. Iteration | – |
 | Technik | Tauri mit Rust, Python nur wo nötig, performant und portabel | Wie viel Python bleibt für die Diffusion-Stufe? |
 | Export | PNG und TIFF im MVP, PSD mit Ebenen in der 2. Iteration | – |
-| Video | Grundsätzlich gewünscht, ab der 2. Iteration | Nur kurze Clips oder auch längere Videos? |
-| Stapelverarbeitung | Im MVP enthalten | – |
+| Video | Grundsätzlich gewünscht, ab der 2. Iteration | Umfang: Vorschlag siehe „Nächste Konzeptschritte“ |
+| Stapelverarbeitung | Im MVP enthalten, im Prototyp über `photoart-cli` umgesetzt | Stapelverarbeitung auch in der Oberfläche? |
+| Stilnamen | Nach Techniken und Epochen, nicht nach einzelnen Künstlern | – |
+
+## Stand des Prototyps (0.3, abgenommen am 11.12.2026)
+
+Der Prototyp setzt Render-Stufe 1 vollständig in Rust um, ohne KI und ohne GPU, und wurde nach drei Stil-Runden als gute Arbeitsgrundlage abgenommen. Die Erkenntnis daraus: Mit Malgrund, Pinselstrich-Maler und Farbverhalten liefert Stufe 1 schon Malerei-Ergebnisse, die das Konzept ursprünglich erst von der KI erwartet hat.
+
+| Bereich | Umgesetzt in 0.3 | Noch offen |
+| --- | --- | --- |
+| Stile | 22 Stile in vier Gruppen, jeder mit eigenen Reglern | Eigene Presets, Stilpaket-Format |
+| Malgrund | 10 Papiere, Leinwände, Holztafel als Höhenfeld mit Streiflicht, Papierton frei wählbar | – |
+| Pinsel und Farbe | Pinselstrich-Maler, 7 Modi der Pinselführung, Nass in nass, Farbstruktur, Relief und Glanz | – |
+| Paletten | Feste Farbstimmungen, Hauptfarben und Harmonie-Paletten aus dem Foto | – |
+| Zufall | Eigenwilligkeit (globaler Zufallsfaktor) und Variante (Seed) | – |
+| Bedienung | Stärke, Farbtreue, Mischen bis 3 Stile, Vergleich per Schieberegler, Nebeneinander, Leertaste | Zoom, Verlauf, Masken, Formtreue, Projektdateien |
+| Export | PNG 8 Bit, TIFF 16 Bit in voller Auflösung | Farbprofil übernehmen, PSD |
+| Stapel | Kommandozeile `photoart-cli` mit allen Reglern | Stapel in der Oberfläche |
+| Render-Stufen 2 und 3 | – | ONNX-Stiltransfer, Diffusion, Cloud-Backend |
+| Auslieferung | Windows-Installer (NSIS) aus der CI bei jedem Pull Request | Signatur, Linux- und macOS-Builds |
 
 ## Zielgruppe und Use Cases
 
@@ -52,10 +71,29 @@ Vier Kernfunktionen tragen das Produkt: Stilbibliothek, Stilstärke, Stilmischun
 
 ### Stilbibliothek
 
-- Stile in Gruppen: Zeichnung (Bleistift, Kohle, Tusche, Fineliner), Malerei (Öl, Aquarell, Gouache, Acryl, Pastell), Grafik (Comic, Holzschnitt, Pop-Art, Linolschnitt), Epochen (Impressionismus, Expressionismus).
-- Jeder Stil hat ein Vorschaubild, einen Namen und 2 bis 4 stilspezifische Parameter, z. B. Pinselgröße, Strichdichte, Papierstruktur, Farbsättigung.
+- 22 Stile in vier Gruppen (Stand Prototyp 0.3):
+
+| Gruppe | Stile |
+| --- | --- |
+| Zeichnung | Bleistift, Kohle, Buntstift, Rötel & Kreide, Tusche (Feder, Lavierung), Radierung |
+| Malerei | Aquarell, Gouache, Öl (pastos), Spachtel, Pastell, Tuschmalerei (Sumi-e) |
+| Kunstrichtungen | Impressionismus, Postimpressionismus, Pointillismus, Expressionismus, Fauvismus, Kubismus, Alte Meister |
+| Grafik | Comic, Holzschnitt, Pop-Art |
+
+- Malerei und Kunstrichtungen sind die wichtigsten Gruppen. Neue Stile kommen bevorzugt dort dazu.
+- Jeder Stil hat eine Stilkachel mit dem eigenen Foto, einen Namen und eigene Regler, z. B. Pinselgröße, Strichdichte, Pastosität, Lavierung.
 - Favoriten, zuletzt benutzt und eigene Presets (Stil plus alle Regler gespeichert).
 - Ab Version 2: eigene Stile aus Referenzbildern trainieren oder importieren.
+
+### Malgrund, Pinselführung und Farbverhalten
+
+Diese drei Ebenen machen aus einem Filter eine glaubwürdige Malerei. Sie gelten stilübergreifend und lassen sich pro Stil einstellen.
+
+- **Malgrund:** Papiere (u. a. Aquarell-, Pastell-, Japanpapier), Leinwände und Holztafel als Höhenfeld, im Streiflicht sichtbar. Das Medium reagiert darauf: Grafit, Kohle und Kreide haften auf den Erhebungen, Aquarellpigment sammelt sich in den Tälern, dünne Farbe lässt die Leinwand durchscheinen. Reliefstärke und Papierton sind frei wählbar.
+- **Pinselführung:** Ein Pinselstrich-Maler setzt einzelne Striche mit Borstenspuren, trockenem Pinsel und verjüngten Enden, beim Spachtel als Malmesser. Die Richtung folgt der Form, einem festen Winkel, beidem, oder läuft kreisend, strahlenförmig, als Wirbel oder chaotisch. Das gilt auch für Zeichenstile und Holzschnitt.
+- **Farbverhalten:** Nass in nass (der Pinsel nimmt Farbe auf und verstreicht sie), zweifarbig geladener Pinsel mit ungemischten Schlieren, Farbe türmt sich zu Graten am Strichende, Glanzlichter auf pastoser Farbe.
+- **Paletten:** Feste Farbstimmungen (z. B. Warm, Kühl, Erdtöne) oder aus dem Foto abgeleitet: reduziert auf die Hauptfarben oder als Harmonie (komplementär, analog, Triade, split-komplementär) um die Leitfarbe.
+- **Eigenwilligkeit und Variante:** Ein globaler Zufallsfaktor verzieht Formen leicht und macht Strichrichtung, -länge, -breite und Farbe unregelmäßiger. „Neue Variante“ zieht bei gleichen Einstellungen eine andere Zufallsfolge, die über den Seed reproduzierbar bleibt.
 
 ### Stilstärke
 
@@ -133,7 +171,7 @@ Die Oberfläche ruft den Rust-Kern über Tauri-Befehle auf. Der Kern verteilt je
 
 | Stufe | Verfahren | Tempo (Richtwert) | Wofür |
 | --- | --- | --- | --- |
-| 1 Filter | Klassische Bildverarbeitung in Rust, rechenintensive Teile als GPU-Shader (wgpu): Kantenerkennung, Schraffur, Kuwahara- und Ölfarbenfilter, Papiertexturen | unter 0,3 s | Live-Vorschau, Rechner ohne GPU |
+| 1 Filter und Pinselstrich-Maler | Bildverarbeitung in Rust: Kanten, Schraffur, Richtungsfeld, Pinselstrich-Maler, Malgrund als Höhenfeld, Farbverhalten. Im Prototyp auf der CPU, später rechenintensive Teile als GPU-Shader (wgpu) | Vorschau 1400 px: Messung offen | Live-Vorschau und Endergebnis, Rechner ohne GPU |
 | 2 Schnelle KI | Feed-forward-Stiltransfer, z. B. AdaIN-Netze als ONNX-Modell | 0,1 bis 1 s auf GPU | Stilkacheln, schnelle Vorschau mit echtem Stil |
 | 3 Qualitäts-KI | Diffusionsmodell als Bild-zu-Bild (z. B. SDXL-Klasse) mit ControlNet für Konturen/Tiefe und Stil-Adaptern (LoRA oder IP-Adapter) | 5 bis 30 s auf GPU | Endergebnis in hoher Qualität |
 
@@ -167,6 +205,8 @@ Der Python-Teil ist der einzige Bruch in der Portabilität. Der Prototyp misst d
 - Cloud ist ein zweites Backend hinter derselben Schnittstelle. Unterstützt werden ein selbst betriebener Render-Server (derselbe Render-Code als Docker-Image) und externe Bild-APIs mit dem eigenen Schlüssel des Nutzers.
 - Ein Bild verlässt den Rechner nur nach ausdrücklicher Wahl des Cloud-Backends, sichtbar in der Kopfleiste.
 - Als Open-Source-Projekt betreibt das Projekt selbst keinen kostenpflichtigen Dienst.
+
+Die Stile rechnen auflösungsunabhängig: Der Pinselstrich-Maler plant die Striche auf einer Analysefassung und rastert sie im Export nur feiner, daher sieht die Vorschau wie das Endergebnis aus.
 
 Stile werden als Paket beschrieben: Name, Vorschaubild, Verfahren je Stufe (Filter-Rezept, ONNX-Modell, LoRA, Prompt) und Standardwerte der Regler. So kommen neue Stile ohne App-Update dazu.
 
@@ -213,8 +253,9 @@ Der Weg zur ersten Version führt über einen kurzen Technik-Prototyp, der das g
 
 | Phase | Inhalt | Gate zur nächsten Phase |
 | --- | --- | --- |
-| **1: Technik-Prototyp** (ca. 4 Wochen) | Rust-Kern mit 3 Stilen in allen drei Stufen, einfache Tauri-Oberfläche. Tempo auf Windows mit 8-GB-GPU messen, Diffusion über ONNX in Rust testen. | Qualitäts-KI liefert überzeugende Ergebnisse in unter 30 s |
-| **2: MVP** (ca. 3 Monate) | 10 Stile, Stilstärke, Mischen (Verschmelzen), Vorher/Nachher, Export PNG/TIFF. Windows-Installer, Modell-Download, Stapelverarbeitung, Testgruppe mit 10 bis 20 Nutzern. | Testnutzer schaffen den Kern-Use-Case ohne Hilfe |
+| **1a: Filter-Prototyp** (erledigt, 0.1 bis 0.3) | Rust-Kern mit Stufe 1, 22 Stile, Malgründe, Pinselführung, Farbverhalten, Tauri-Oberfläche, CLI, Windows-Installer aus der CI | Abgenommen am 11.12.2026 |
+| **1b: KI-Prototyp** (ca. 3 bis 4 Wochen) | Stufe 2 (ONNX-Stiltransfer über `ort`) und Stufe 3 (Diffusion) mit 3 Stilen. Tempo auf Windows mit 8-GB-GPU messen, Diffusion über ONNX in Rust testen. Prüfen, wo KI die Stufe-1-Stile sichtbar übertrifft. | Qualitäts-KI liefert überzeugende Ergebnisse in unter 30 s und lohnt den Aufwand |
+| **2: MVP** (ca. 3 Monate) | Stufe-1-Stile aus dem Prototyp plus KI-Stile, Presets, Zoom, Verlauf, Export PNG/TIFF mit Farbprofil. Windows-Installer, Modell-Download, Stapelverarbeitung, Testgruppe mit 10 bis 20 Nutzern. | Testnutzer schaffen den Kern-Use-Case ohne Hilfe |
 | **3: Version 1.0** (ca. 2 Monate) | Masken, Ebenen-Mischung, Presets, Verlauf, Cloud-Backend. Linux- und macOS-Builds, öffentliches Release auf GitHub, Doku für Mitwirkende. | Stabile Version, Lizenzen aller Modelle geklärt |
 | **4: 2. Iteration** | Eigene Stile aus Referenzbildern, PSD-Export mit Ebenen, Video, Upscaling für Druck. Community-Stilpakete, Diffusion ohne Python. | – |
 
@@ -231,3 +272,36 @@ Jede Phase startet erst, wenn das Gate davor erfüllt ist.
 | GPU-Unterstützung je Plattform unterschiedlich (DirectML, CUDA, CoreML, Vulkan) | Fehler auf einzelnen Systemen | Automatische Erkennung mit CPU-Rückfall, Tests auf allen drei Plattformen im Build |
 | Video flackert von Bild zu Bild | Unbrauchbare Videos | Fester Seed, optischer Fluss, zeitlich konsistente Modelle in Iteration 2 prüfen |
 | Wenig Mitwirkende im Open-Source-Projekt | Langsame Weiterentwicklung | Klare Architektur, gute Doku, Stilpakete als einfachen Einstieg für Beiträge |
+
+## Nächste Konzeptschritte
+
+Nach der Abnahme von Stufe 1 sind vier Punkte als Nächstes zu klären. Die ersten beiden waren offen, die Vorschläge stehen zur Entscheidung.
+
+### 1. Cloud-Anbieter (Vorschlag)
+
+Stufe 1 läuft auf jedem Rechner, die Cloud lohnt sich nur für Stufe 3 (Diffusion) auf Rechnern ohne passende GPU.
+
+| Option | Was | Bewertung |
+| --- | --- | --- |
+| A: Eigener Render-Server | Derselbe Rust-Kern plus KI-Modul als Docker-Image, auf eigenem Rechner im Netz oder gemietetem GPU-Server | Volle Kontrolle, gleiche Ergebnisse wie lokal, passt zu Open Source |
+| B: Allgemeiner API-Adapter | Ein Adapter für gehostete Bildmodell-Dienste mit eigenem Schlüssel des Nutzers | Kein Server nötig, Ergebnisse und Lizenzen hängen am Dienst |
+| C: Beides | A als Referenz, B als Erweiterung | Empfehlung: A zuerst in Version 1.0, B in der 2. Iteration |
+
+Konkrete Dienste für Option B werden erst ausgewählt, wenn Stufe 3 steht, weil sich Angebot und Lizenzen schnell ändern.
+
+### 2. Video-Umfang (Vorschlag)
+
+Empfehlung für die 2. Iteration: kurze Clips, Stufe-1-Stile, ruhiges Bild.
+
+- Clips bis ca. 60 s und Full HD, Eingabe und Ausgabe als MP4 oder Bildsequenz.
+- Zuerst nur Stufe-1-Stile, weil sie deterministisch und schnell sind. KI-Stile für Video folgen später.
+- Gegen Flackern: fester Seed, Striche per optischem Fluss von Bild zu Bild mitführen, Richtungsfeld zeitlich glätten.
+- Der Malgrund bleibt fest auf dem Bildausschnitt (wie eine echte Leinwand), das Motiv bewegt sich darüber.
+- Längere Videos und 4K erst, wenn Tempo und Ruhe bei kurzen Clips stimmen.
+
+### 3. Weitere Schritte
+
+1. **KI-Prototyp (Phase 1b):** festlegen, welche 3 Stile KI zuerst bekommen und woran „lohnt sich“ gemessen wird.
+2. **Presets und Stilpaket-Format:** Stil, Regler, Malgrund, Palette und Seed als Datei speichern und teilen. Grundlage für Community-Stile.
+3. **Masken und Formtreue:** Gesicht und Motiv schonen, Hintergrund freier malen. Wichtig für Porträts.
+4. **Tempo messen:** Vorschau- und Exportzeiten der 22 Stile auf typischer Hardware, danach entscheiden, welche Teile auf die GPU (wgpu) wandern.
